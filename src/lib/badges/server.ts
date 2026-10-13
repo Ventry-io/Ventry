@@ -117,7 +117,7 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
           legalName: true,
           image: true,
           isAdmin: true,
-          adminProfile: { select: { organizationMemberships: { select: { organizationId: true, role: true, department: { select: { name: true } } } } } },
+          adminProfile: { select: { organizationMemberships: { select: { organizationId: true, crewAssignments: { where: { eventId }, select: { role: true, department: { select: { name: true } } } } } } } },
           profilePictures: {
             orderBy: [
               { isPrimary: "desc" },
@@ -154,7 +154,8 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
     const profilePictures = await refreshSignedUrls(registration.user.profilePictures);
     const primaryPicture = profilePictures.find(picture => picture.isPrimary) || profilePictures[0];
 
-    const crew = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
+    const membership = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
+    const crew = membership?.crewAssignments[0];
     return {
       crewDepartment: crew?.department?.name || null,
       crewRole: crew?.role || null,

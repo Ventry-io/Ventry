@@ -19,6 +19,7 @@ import {
   Grid,
   IconButton,
   InputAdornment,
+  MenuItem,
   Paper,
   Stack,
   Tab,
@@ -36,7 +37,7 @@ import { Block, Business, Delete, Edit, PersonRemove, Send } from "@mui/icons-ma
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import CrewHub, { CrewAssignmentFields } from "./CrewHub";
 import type { CrewAssignment } from "@/types/schemas/crew";
@@ -64,7 +65,6 @@ interface OrgSummary {
 }
 
 interface OrgMember extends CrewAssignment {
-  department?: { name: string } | null;
   adminId: string;
   permissions: OrgPermission[];
   joinedAt: string;
@@ -74,8 +74,17 @@ interface OrgMember extends CrewAssignment {
   };
 }
 
+interface OrgEventOption {
+  id: number;
+  name: string;
+}
+
 interface OrgInvitation extends CrewAssignment {
+  eventId: number | null;
+  departmentId: string | null;
+  role: string | null;
   department?: { name: string } | null;
+  event?: { name: string } | null;
   id: string;
   token: string;
   invitedEmail: string;
@@ -168,7 +177,9 @@ function PermissionsChips({ permissions }: { permissions: OrgPermission[] }) {
 // ─── OrgSettings (root) ───────────────────────────────────────────────────────
 
 export default function OrgSettings() {
-  const orgFilter = useSearchParams().get("orgFilter");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const orgFilter = searchParams.get("orgFilter");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [myAdminId, setMyAdminId] = useState<string | null>(null);
@@ -232,7 +243,39 @@ export default function OrgSettings() {
     return <CreateOrgForm onCreated={load} />;
   }
 
-  const selectedOrg = orgs.find((o) => o.id === orgFilter) ?? orgs.find((o) => o.id === selectedOrgId) ?? orgs[0];
+  // The shared top-bar org filter can carry non-org values ("personal") or several
+  // comma-separated org ids — neither picks a single org to show here unambiguously.
+  const filterIds = orgFilter ? orgFilter.split(",").filter(Boolean) : [];
+  const matchedFromFilter = orgs.find((o) => filterIds.includes(o.id));
+  const filterIsAmbiguous = filterIds.length > 0 && !matchedFromFilter && orgs.length > 1;
+
+  if (filterIsAmbiguous) {
+    return (
+      <Box>
+        <Alert severity="info" sx={{ mb: 2 }}>
+          The organization filter above doesn&apos;t point to one of your organizations. Pick one to
+          manage:
+        </Alert>
+        <Stack spacing={1} alignItems="flex-start">
+          {orgs.map((o) => (
+            <Button
+              key={o.id}
+              variant="outlined"
+              onClick={() => {
+                const params = new URLSearchParams(searchParams.toString());
+                params.set("orgFilter", o.id);
+                router.replace(`?${params.toString()}`);
+              }}
+            >
+              {o.name}
+            </Button>
+          ))}
+        </Stack>
+      </Box>
+    );
+  }
+
+  const selectedOrg = matchedFromFilter ?? orgs.find((o) => o.id === selectedOrgId) ?? orgs[0];
 
   return (
     <Box>
@@ -742,7 +785,6 @@ function PermissionsDialog({
   open,
   initialPermissions,
   assignment,
-  orgId,
   memberName,
   error,
   onClose,
@@ -751,7 +793,6 @@ function PermissionsDialog({
   open: boolean;
   initialPermissions: OrgPermission[];
   assignment: CrewAssignment;
-  orgId: string;
   memberName: string;
   error: string | null;
   onClose: () => void;
@@ -777,7 +818,7 @@ function PermissionsDialog({
       <DialogTitle>Edit crew member — {memberName}</DialogTitle>
       <DialogContent>
         {error ? <Alert severity="error">{error}</Alert> : null}
-        <CrewAssignmentFields orgId={orgId} value={crew} onChange={setCrew} />
+        <CrewAssignmentFields value={crew} onChange={setCrew} />
         <Typography sx={{ mt: 2 }}>Additional permissions</Typography>
         <FormGroup>
           {ALL_PERMISSIONS.map((p) => (
@@ -919,7 +960,6 @@ function OrgMembersTab({
         <TableHead>
           <TableRow>
             <TableCell>Member</TableCell>
-            <TableCell>Department / role</TableCell>
             <TableCell>Access</TableCell>
             <TableCell>Permissions</TableCell>
             <TableCell>Joined</TableCell>
@@ -968,7 +1008,6 @@ function OrgMembersTab({
                     </Box>
                   </Stack>
                 </TableCell>
-                <TableCell data-label="Department / role">{member.department?.name || "Unassigned"}<Typography variant="caption" display="block">{member.role || "No role assigned"}</Typography></TableCell>
                 <TableCell data-label="Access">{isThisOwner ? "Owner" : member.accessLevel === "READ" ? "Read only" : "Read and write"}</TableCell>
                 <TableCell data-label="Permissions">
                   {isThisOwner ? (
@@ -1033,8 +1072,7 @@ function OrgMembersTab({
         <PermissionsDialog
           open
           error={actionError}
-          orgId={orgId}
-          assignment={{ accessLevel: editTarget.accessLevel || "WRITE", departmentId: editTarget.departmentId || null, role: editTarget.role || null }}
+          assignment={{ accessLevel: editTarget.accessLevel || "WRITE" }}
           initialPermissions={editTarget.permissions}
           memberName={editTarget.admin.user.name}
           onClose={() => setEditTarget(null)}
@@ -1063,13 +1101,44 @@ function OrgInvitationsTab({
   const [sending, setSending] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
-  const [crew, setCrew] = useState<CrewAssignment>({ accessLevel: "READ", departmentId: null, role: null });
+  const [crew, setCrew] = useState<CrewAssignment>({ accessLevel: "READ" });
   const [invitePermissions, setInvitePermissions] = useState<OrgPermission[]>([]);
+  const [events, setEvents] = useState<OrgEventOption[]>([]);
+  const [eventId, setEventId] = useState<number | "">("");
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const [departmentId, setDepartmentId] = useState<string | null>(null);
+  const [role, setRole] = useState<string | null>(null);
 
   const inviteForm = useForm<InviteData>({
     resolver: zodResolver(inviteSchema),
     mode: "onBlur",
   });
+
+  useEffect(() => {
+    fetch(`/api/admin/organizations/${orgId}/events`)
+      .then((res) => (res.ok ? res.json() : { events: [] }))
+      .then((data) => setEvents(data.events || []))
+      .catch(() => setEvents([]));
+  }, [orgId]);
+
+  useEffect(() => {
+    if (!eventId) {
+      setDepartments([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/admin/organizations/${orgId}/crew?eventId=${eventId}`)
+      .then((res) => (res.ok ? res.json() : { departments: [] }))
+      .then((data) => {
+        if (active) setDepartments(data.departments || []);
+      })
+      .catch(() => {
+        if (active) setDepartments([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [orgId, eventId]);
 
   const load = useCallback(() => {
     return fetch(`/api/admin/organizations/${orgId}/invitations`).then(async (res) => {
@@ -1096,7 +1165,14 @@ function OrgInvitationsTab({
       const res = await fetch(`/api/admin/organizations/${orgId}/invitations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: data.email, permissions: invitePermissions, ...crew }),
+        body: JSON.stringify({
+          email: data.email,
+          permissions: invitePermissions,
+          ...crew,
+          eventId: eventId || null,
+          departmentId,
+          role,
+        }),
       });
       if (!res.ok) {
         const body = (await res.json()) as { error?: string };
@@ -1108,7 +1184,10 @@ function OrgInvitationsTab({
       setSendSuccess(result.emailSent === false ? `Invitation created for ${data.email}. Email delivery failed; copy the invitation link below.` : `Invitation sent to ${data.email}`);
       inviteForm.reset();
       setInvitePermissions([]);
-      setCrew({ accessLevel: "READ", departmentId: null, role: null });
+      setCrew({ accessLevel: "READ" });
+      setEventId("");
+      setDepartmentId(null);
+      setRole(null);
       await load();
     } catch {
       setSendError("An unexpected error occurred");
@@ -1183,7 +1262,57 @@ function OrgInvitationsTab({
               helperText={inviteForm.formState.errors.email?.message || "Only existing organizer accounts can join your crew. Invitations expire after 7 days."}
             />
 
-            <CrewAssignmentFields orgId={orgId} value={crew} onChange={setCrew} />
+            <CrewAssignmentFields value={crew} onChange={setCrew} />
+            <TextField
+              select
+              label="Assign to event"
+              fullWidth
+              margin="normal"
+              value={eventId}
+              slotProps={{ select: { displayEmpty: true } }}
+              onChange={(e) => {
+                setEventId(e.target.value ? Number(e.target.value) : "");
+                setDepartmentId(null);
+                setRole(null);
+              }}
+              helperText="Optional. Department and role only apply once an event is picked; assign to more events later from that event's crew page."
+            >
+              <MenuItem value="">No event (org invite only)</MenuItem>
+              {events.map((ev) => (
+                <MenuItem key={ev.id} value={ev.id}>
+                  {ev.name}
+                </MenuItem>
+              ))}
+            </TextField>
+            {eventId ? (
+              <>
+                <TextField
+                  select
+                  label="Department"
+                  fullWidth
+                  margin="normal"
+                  value={departmentId || ""}
+                  slotProps={{ select: { displayEmpty: true } }}
+                  onChange={(e) => setDepartmentId(e.target.value || null)}
+                >
+                  <MenuItem value="">Unassigned</MenuItem>
+                  {departments.map((d) => (
+                    <MenuItem key={d.id} value={d.id}>
+                      {d.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+                <TextField
+                  label="Crew role"
+                  fullWidth
+                  margin="normal"
+                  value={role || ""}
+                  onChange={(e) => setRole(e.target.value || null)}
+                  slotProps={{ htmlInput: { maxLength: 80 } }}
+                  helperText="For example: Stage manager. Appears on crew registrations and can be added to badges."
+                />
+              </>
+            ) : null}
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 0.5 }}>
               Permissions
             </Typography>
@@ -1246,7 +1375,7 @@ function OrgInvitationsTab({
               <TableRow key={inv.id}>
                 <TableCell>
                   <Typography variant="body2">{inv.invitedEmail}</Typography>
-                  <Typography variant="caption">{[inv.department?.name, inv.role].filter(Boolean).join(" · ")}</Typography>
+                  <Typography variant="caption">{[inv.event?.name, inv.department?.name, inv.role].filter(Boolean).join(" · ")}</Typography>
                 </TableCell>
                 <TableCell data-label="Access">{inv.accessLevel === "READ" ? "Read only" : "Read and write"}</TableCell>
                 <TableCell data-label="Permissions">

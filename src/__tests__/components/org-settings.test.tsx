@@ -62,8 +62,6 @@ const mockMembers = [
     adminId: ADMIN_ID,
     permissions: [],
     accessLevel: "WRITE",
-    departmentId: null,
-    role: null,
     joinedAt: "2026-01-01T00:00:00.000Z",
     admin: {
       id: ADMIN_ID,
@@ -74,8 +72,6 @@ const mockMembers = [
     adminId: "admin-2",
     permissions: ["COMMUNITY", "SUPPORT_TICKETS"],
     accessLevel: "WRITE",
-    departmentId: null,
-    role: null,
     joinedAt: "2026-01-15T00:00:00.000Z",
     admin: {
       id: "admin-2",
@@ -103,6 +99,7 @@ function orgHandlers(org = mockOrg) {
     { url: "/api/admin/organizations", response: { organizations: [org] } },
     { url: `/api/admin/organizations/${ORG_ID}/members`, response: { members: mockMembers } },
     { url: `/api/admin/organizations/${ORG_ID}/invitations`, response: { invitations: mockInvitations } },
+    { url: `/api/admin/organizations/${ORG_ID}/events`, response: { events: [] } },
   ];
 }
 

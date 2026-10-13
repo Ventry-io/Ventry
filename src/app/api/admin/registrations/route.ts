@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
                         email: true,
                         image: true,
                         isAdmin: true,
-                        adminProfile: { select: { organizationMemberships: { select: { organizationId: true, role: true, department: { select: { name: true } } } } } }
+                        adminProfile: { select: { organizationMemberships: { select: { organizationId: true, crewAssignments: { select: { eventId: true, role: true, department: { select: { name: true } } } } } } } }
                     }
                 },
                 event: {
@@ -87,7 +87,8 @@ export async function GET(req: NextRequest) {
         });
 
         return NextResponse.json({ registrations: registrations.map(registration => {
-            const crew = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
+            const membershipForOrg = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
+            const crew = membershipForOrg?.crewAssignments.find(a => a.eventId === registration.event.id);
             const membership = registration.event.organization?.members[0];
             const owner = registration.event.ownerId === authResult.adminId || registration.event.organization?.ownerId === authResult.adminId;
             const canWrite = owner || membership?.accessLevel === "WRITE";

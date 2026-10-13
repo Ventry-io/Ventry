@@ -22,10 +22,11 @@ import {
 import { 
   Edit, 
   Delete, 
-  Add, 
+  Add,
   Visibility,
   QrCodeScanner,
-  Badge
+  Badge,
+  Groups
 } from '@mui/icons-material';
 import Link from 'next/link';
 import type { SerializedEvent } from '@/types/event';
@@ -133,9 +134,19 @@ export default function EventList({ initialEvents }: EventListProps) {
           >
             <Badge fontSize="small" />
           </IconButton>
-          <IconButton 
-            size="small" 
-            color="error" 
+          {params.row.organizationId ? (
+            <IconButton
+              size="small"
+              component={Link}
+              href={`/admin/events/${params.row.id}/crew`}
+              title="Crew"
+            >
+              <Groups fontSize="small" />
+            </IconButton>
+          ) : null}
+          <IconButton
+            size="small"
+            color="error"
             onClick={() => setDeleteId(params.row.id as number)}
             title="Delete"
           >

@@ -34,6 +34,7 @@ interface InviteDetails {
   accessLevel: "READ" | "WRITE";
   department: string | null;
   role: string | null;
+  event: string | null;
 }
 
 export default function InvitePage() {
@@ -204,7 +205,7 @@ export default function InvitePage() {
             </Typography>
           </Box>
 
-          <Box><Typography fontWeight={600}>Crew assignment</Typography><Typography>{invite.department || "Unassigned department"} · {invite.role || "No role assigned"}</Typography><Chip label={invite.accessLevel === "READ" ? "Read only" : "Read and write"} size="small" sx={{ mt: 1 }} /></Box>
+          <Box><Typography fontWeight={600}>Crew assignment</Typography><Typography>{invite.event ? `${invite.event} · ${invite.department || "Unassigned department"} · ${invite.role || "No role assigned"}` : "No event assignment"}</Typography><Chip label={invite.accessLevel === "READ" ? "Read only" : "Read and write"} size="small" sx={{ mt: 1 }} /></Box>
           <Box>
             <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
               Additional permissions

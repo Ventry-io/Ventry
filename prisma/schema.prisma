@@ -120,18 +120,16 @@ model AdminOrganization {
 }
 
 model AdminOrganizationMembership {
-  id             String               @id @default(cuid())
-  adminId        String
-  organizationId String
-  permissions    AdminOrgPermission[]
-  accessLevel    CrewAccessLevel @default(WRITE)
-  departmentId   String?
-  role           String?
-  department     CrewDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  joinedAt       DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-  admin          Admin                @relation(fields: [adminId], references: [id], onDelete: Cascade)
-  organization   AdminOrganization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  id              String               @id @default(cuid())
+  adminId         String
+  organizationId  String
+  permissions     AdminOrgPermission[]
+  accessLevel     CrewAccessLevel @default(WRITE)
+  joinedAt        DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  admin           Admin                @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  organization    AdminOrganization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  crewAssignments CrewAssignment[]
 
   @@unique([adminId, organizationId])
   @@index([organizationId])
@@ -145,8 +143,11 @@ model AdminInvitation {
   invitedByAdminId String
   permissions      AdminOrgPermission[]
   accessLevel      CrewAccessLevel @default(WRITE)
+  // departmentId/role/eventId: the crew assignment to create on accept, when eventId is set.
+  eventId          Int?
   departmentId     String?
   role             String?
+  event            Event?                @relation(fields: [eventId], references: [id], onDelete: SetNull)
   department       CrewDepartment? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   status           AdminInvitationStatus @default(PENDING)
   token            String                @unique @default(cuid())
@@ -160,6 +161,7 @@ model AdminInvitation {
   @@index([organizationId])
   @@index([token])
   @@index([invitedEmail])
+  @@index([eventId])
 }
 
 model Account {
@@ -245,6 +247,9 @@ model Event {
   registrations       Registration[]
   supportTickets      SupportTicket[]
   communityPosts      CommunityPost[]
+  crewDepartments     CrewDepartment[]
+  crewAssignments     CrewAssignment[]
+  invitations         AdminInvitation[]
 }
 
 model CommunityPost {
@@ -659,15 +664,38 @@ model Notification {
   @@index([userId, read])
 }
 
+// eventId null = org-wide reusable department; set = one-off department for that event only.
+// Name uniqueness per scope is enforced by partial unique indexes added by hand to the
+// crew_event_scope migration (Prisma can't express a partial @@unique).
 model CrewDepartment {
-  id String @id @default(cuid())
+  id             String @id @default(cuid())
   organizationId String
-  name String
-  planning String @default("")
-  organization AdminOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  members AdminOrganizationMembership[]
-  invitations AdminInvitation[]
-  @@unique([organizationId, name])
+  eventId        Int?
+  name           String
+  planning       String @default("")
+  organization   AdminOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event          Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  assignments    CrewAssignment[]
+  invitations    AdminInvitation[]
+
+  @@index([organizationId])
+  @@index([eventId])
+}
+
+model CrewAssignment {
+  id           String   @id @default(cuid())
+  eventId      Int
+  membershipId String
+  departmentId String?
+  role         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  event        Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  membership   AdminOrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  department   CrewDepartment?             @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, membershipId])
+  @@index([departmentId])
 }
 
 enum CrewAccessLevel {

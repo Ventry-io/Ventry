@@ -20,31 +20,12 @@ import {
 import type { CrewAssignment, CrewDepartment, CrewResource } from "@/types/schemas/crew";
 
 export function CrewAssignmentFields({
-  orgId,
   value,
   onChange,
 }: {
-  orgId: string;
   value: CrewAssignment;
   onChange: (value: CrewAssignment) => void;
 }) {
-  const [departments, setDepartments] = useState<CrewDepartment[]>([]);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/admin/organizations/${orgId}/crew`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error();
-        const data = await res.json();
-        if (active) setDepartments(data.departments || []);
-      })
-      .catch(() => {
-        if (active) setError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [orgId]);
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
       <TextField
@@ -54,45 +35,18 @@ export function CrewAssignmentFields({
         onChange={(e) =>
           onChange({ ...value, accessLevel: e.target.value as CrewAssignment["accessLevel"] })
         }
-        helperText="Read only can view. Read and write can make changes; sensitive actions also need the permissions below."
+        helperText="Read only can view. Read and write can make changes; sensitive actions also need the permissions below. Department and role are assigned per event."
       >
         <MenuItem value="READ">Read only</MenuItem>
         <MenuItem value="WRITE">Read and write</MenuItem>
       </TextField>
-      {error ? (
-        <Alert severity="error">Could not load departments. Reopen this form to retry.</Alert>
-      ) : null}
-      <TextField
-        select
-        label="Department"
-        value={value.departmentId || ""}
-        slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
-        onChange={(e) => onChange({ ...value, departmentId: e.target.value || null })}
-      >
-        <MenuItem value="">Unassigned</MenuItem>
-        {value.departmentId && !departments.some((d) => d.id === value.departmentId) ? (
-          <MenuItem value={value.departmentId}>Current department</MenuItem>
-        ) : null}
-        {departments.map((d) => (
-          <MenuItem key={d.id} value={d.id}>
-            {d.name}
-          </MenuItem>
-        ))}
-      </TextField>
-      <TextField
-        label="Crew role"
-        value={value.role || ""}
-        onChange={(e) => onChange({ ...value, role: e.target.value || null })}
-        slotProps={{ htmlInput: { maxLength: 80 } }}
-        helperText="For example: Stage manager. Appears on crew registrations and can be added to badges."
-      />
     </Stack>
   );
 }
 
 export default function CrewHub({ orgId, isOwner }: { orgId: string; isOwner: boolean }) {
   const [data, setData] = useState<{
-    departments: CrewDepartment[];
+    departments: (CrewDepartment & { _count: { assignments: number; invitations: number } })[];
     crewResources: CrewResource[];
     canWrite: boolean;
     updatedAt: string;
@@ -110,6 +64,7 @@ export default function CrewHub({ orgId, isOwner }: { orgId: string; isOwner: bo
     type: "department" | "resource";
     id: string;
     name: string;
+    counts?: { assignments: number; invitations: number };
   } | null>(null);
   const load = useCallback(async () => {
     const res = await fetch(`/api/admin/organizations/${orgId}/crew`);
@@ -180,8 +135,8 @@ export default function CrewHub({ orgId, isOwner }: { orgId: string; isOwner: bo
       <Box>
         <Typography variant="h6">Crew hub</Typography>
         <Typography color="text.secondary">
-          Plan department work, share documents, and keep your team informed. Assign people in
-          Members; add staff in Invitations.
+          Plan department work and share documents here. Assign people to departments from each
+          event&apos;s crew page.
         </Typography>
       </Box>
       {!data.canWrite ? (
@@ -223,7 +178,7 @@ export default function CrewHub({ orgId, isOwner }: { orgId: string; isOwner: bo
               {isOwner ? (
                 <Button
                   color="error"
-                  onClick={() => setRemoval({ type: "department", id: d.id, name: d.name })}
+                  onClick={() => setRemoval({ type: "department", id: d.id, name: d.name, counts: d._count })}
                 >
                   Delete
                 </Button>
@@ -395,7 +350,7 @@ export default function CrewHub({ orgId, isOwner }: { orgId: string; isOwner: bo
           {feedback}
           <Typography>
             {removal?.type === "department"
-              ? "Members and pending invitations will become unassigned. Their access and roles stay the same."
+              ? `This will unassign ${removal.counts?.assignments ?? 0} crew assignment${removal.counts?.assignments === 1 ? "" : "s"} and ${removal.counts?.invitations ?? 0} pending invitation${removal.counts?.invitations === 1 ? "" : "s"}. Access and permissions stay the same.`
               : "This removes the link from the hub. The original document remains available."}
           </Typography>
         </DialogContent>

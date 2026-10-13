@@ -46,10 +46,6 @@ export async function PATCH(
   });
   if (!membership) return NextResponse.json({ error: "Member not found in organization" }, { status: 404 });
 
-  if (body.departmentId && !await prisma.crewDepartment.findFirst({ where: { id: body.departmentId, organizationId: orgId } })) {
-    return NextResponse.json({ error: "Department does not belong to this organization" }, { status: 400 });
-  }
-
   const updated = await prisma.adminOrganizationMembership.update({
     where: { adminId_organizationId: { adminId: targetAdminId, organizationId: orgId } },
     data: body,

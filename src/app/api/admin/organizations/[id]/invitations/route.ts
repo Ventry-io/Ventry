@@ -16,8 +16,14 @@ function getAppBaseUrl() {
 const createInvitationSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   ...crewAssignmentSchema.shape,
+  eventId: z.number().int().positive().nullable().default(null),
+  departmentId: z.string().min(1).nullable().default(null),
+  role: z.string().trim().max(80).nullable().default(null),
   permissions: z.array(z.nativeEnum(AdminOrgPermission)).default([]),
-}).strict();
+}).strict().refine(
+  (value) => value.eventId || (!value.departmentId && !value.role),
+  { message: "Department and role require an event", path: ["eventId"] },
+);
 
 export async function GET(
   req: NextRequest,
@@ -47,9 +53,11 @@ export async function GET(
       invitedEmail: true,
       permissions: true,
       accessLevel: true,
+      eventId: true,
       departmentId: true,
       role: true,
       department: { select: { name: true } },
+      event: { select: { name: true } },
       status: true,
       expiresAt: true,
       createdAt: true,
@@ -129,8 +137,20 @@ export async function POST(
     );
   }
 
-  if (body.departmentId && !await prisma.crewDepartment.findFirst({ where: { id: body.departmentId, organizationId: orgId } })) {
-    return NextResponse.json({ error: "Department does not belong to this organization" }, { status: 400 });
+  if (
+    body.eventId &&
+    !(await prisma.event.findFirst({ where: { id: body.eventId, organizationId: orgId } }))
+  ) {
+    return NextResponse.json({ error: "Event does not belong to this organization" }, { status: 400 });
+  }
+
+  if (body.departmentId) {
+    const department = await prisma.crewDepartment.findFirst({
+      where: { id: body.departmentId, organizationId: orgId },
+    });
+    if (!department || (department.eventId && department.eventId !== body.eventId)) {
+      return NextResponse.json({ error: "Department does not belong to this event" }, { status: 400 });
+    }
   }
 
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
@@ -143,6 +163,7 @@ export async function POST(
       invitedByAdminId: auth.adminId,
       permissions: body.permissions,
       accessLevel: body.accessLevel,
+      eventId: body.eventId,
       departmentId: body.departmentId,
       role: body.role,
       expiresAt,

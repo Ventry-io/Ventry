@@ -24,6 +24,7 @@ export async function GET(
       accessLevel: true,
       role: true,
       department: { select: { name: true } },
+      event: { select: { name: true } },
       status: true,
       expiresAt: true,
       organization: { select: { name: true, slug: true } },
@@ -58,6 +59,7 @@ export async function GET(
       accessLevel: invitation.accessLevel,
       role: invitation.role,
       department: invitation.department?.name || null,
+      event: invitation.event?.name || null,
       expiresAt: invitation.expiresAt.toISOString(),
     },
   });

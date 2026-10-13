@@ -23,6 +23,7 @@ export async function POST(
       invitedEmail: true,
       permissions: true,
       accessLevel: true,
+      eventId: true,
       departmentId: true,
       role: true,
       status: true,
@@ -66,20 +67,31 @@ export async function POST(
     });
     if (!claimed.count) return false;
     // Check not already a member
-    const existing = await tx.adminOrganizationMembership.findUnique({
+    let membership = await tx.adminOrganizationMembership.findUnique({
       where: { adminId_organizationId: { adminId, organizationId: orgId } },
     });
 
-    if (!existing) {
-      await tx.adminOrganizationMembership.create({
+    if (!membership) {
+      membership = await tx.adminOrganizationMembership.create({
         data: {
           adminId,
           organizationId: orgId,
           permissions: invitation.permissions,
           accessLevel: invitation.accessLevel,
+        },
+      });
+    }
+
+    if (invitation.eventId) {
+      await tx.crewAssignment.upsert({
+        where: { eventId_membershipId: { eventId: invitation.eventId, membershipId: membership.id } },
+        create: {
+          eventId: invitation.eventId,
+          membershipId: membership.id,
           departmentId: invitation.departmentId,
           role: invitation.role,
         },
+        update: { departmentId: invitation.departmentId, role: invitation.role },
       });
     }
 

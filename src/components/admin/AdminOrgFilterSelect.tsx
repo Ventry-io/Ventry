@@ -2,7 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { Box, FormControl, InputLabel, MenuItem, Select } from "@mui/material";
+import {
+  Box,
+  Checkbox,
+  Chip,
+  FormControl,
+  InputLabel,
+  ListItemText,
+  MenuItem,
+  Select,
+  type SelectChangeEvent,
+} from "@mui/material";
 
 type Org = { id: string; name: string };
 
@@ -11,7 +21,7 @@ function AdminOrgFilterSelectInner() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const orgFilter = searchParams.get("orgFilter") ?? "all";
+  const raw = searchParams.get("orgFilter");
 
   useEffect(() => {
     fetch("/api/admin/organizations")
@@ -22,15 +32,19 @@ function AdminOrgFilterSelectInner() {
 
   if (!orgs || orgs.length === 0) return null;
 
-  const knownValues = new Set(["all", "personal", ...orgs.map((o) => o.id)]);
-  const selectValue = knownValues.has(orgFilter) ? orgFilter : "all";
+  const options = [{ id: "personal", name: "Personal" }, ...orgs];
+  const knownIds = new Set(options.map((o) => o.id));
+  const selected = (raw ? raw.split(",") : []).filter((id) => knownIds.has(id));
+  const labelFor = (id: string) => options.find((o) => o.id === id)?.name ?? id;
 
-  const handleChange = (value: string) => {
+  const handleChange = (event: SelectChangeEvent<string[]>) => {
+    const next =
+      typeof event.target.value === "string" ? event.target.value.split(",") : event.target.value;
     const params = new URLSearchParams(searchParams.toString());
-    if (value === "all") {
+    if (next.length === 0) {
       params.delete("orgFilter");
     } else {
-      params.set("orgFilter", value);
+      params.set("orgFilter", next.join(","));
     }
     const qs = params.toString();
     router.replace(`${pathname}${qs ? `?${qs}` : ""}`);
@@ -42,15 +56,27 @@ function AdminOrgFilterSelectInner() {
         <InputLabel id="org-filter-label">Organization</InputLabel>
         <Select
           labelId="org-filter-label"
-          value={selectValue}
           label="Organization"
-          onChange={(e) => handleChange(e.target.value as string)}
+          multiple
+          displayEmpty
+          value={selected}
+          onChange={handleChange}
+          renderValue={(sel) =>
+            sel.length === 0 ? (
+              "No filter"
+            ) : (
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+                {sel.map((id) => (
+                  <Chip key={id} label={labelFor(id)} size="small" />
+                ))}
+              </Box>
+            )
+          }
         >
-          <MenuItem value="all">No filter</MenuItem>
-          <MenuItem value="personal">Personal</MenuItem>
-          {orgs.map((org) => (
+          {options.map((org) => (
             <MenuItem key={org.id} value={org.id}>
-              {org.name}
+              <Checkbox checked={selected.includes(org.id)} size="small" />
+              <ListItemText primary={org.name} />
             </MenuItem>
           ))}
         </Select>

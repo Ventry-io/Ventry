@@ -16,9 +16,18 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const member = await access(req, id);
   if (!member) return NextResponse.json({ error: "No access to this crew" }, { status: 403 });
+  const eventId = Number(req.nextUrl.searchParams.get("eventId")) || undefined;
   const organization = await prisma.adminOrganization.findUniqueOrThrow({
     where: { id },
-    select: { departments: { orderBy: { name: "asc" } }, crewResources: true, updatedAt: true },
+    select: {
+      departments: {
+        where: eventId ? { OR: [{ eventId: null }, { eventId }] } : { eventId: null },
+        orderBy: { name: "asc" },
+        include: { _count: { select: { assignments: true, invitations: true } } },
+      },
+      crewResources: true,
+      updatedAt: true,
+    },
   });
   return NextResponse.json({
     ...organization,
@@ -82,8 +91,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     } else {
       if (!owner)
         return NextResponse.json({ error: "Only the owner can add departments" }, { status: 403 });
+      if (
+        data.eventId &&
+        !(await prisma.event.findFirst({ where: { id: data.eventId, organizationId: id } }))
+      )
+        return NextResponse.json({ error: "Event does not belong to this organization" }, { status: 400 });
       await prisma.crewDepartment.create({
-        data: { organizationId: id, name: data.name, planning: data.planning },
+        data: { organizationId: id, eventId: data.eventId, name: data.name, planning: data.planning },
       });
     }
     return NextResponse.json({ success: true });

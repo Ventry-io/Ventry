@@ -160,25 +160,34 @@ export async function checkEventAdminAuth(
 /**
  * Returns a Prisma `where` filter that matches events accessible to the given admin.
  *
- * orgScope:
- *   undefined / "all" — personal + all org events (default)
+ * orgScope: comma-separated list of scopes, or undefined.
+ *   undefined / "all" (or "all" mixed with anything) — personal + all org events (default)
  *   "personal"        — only directly owned events
- *   <orgId>           — only events for that org (if admin is a member)
+ *   <orgId>[,<orgId>...] — only events for those orgs (ones the admin is a member of)
+ *   "personal,<orgId>"   — directly owned events plus those orgs' events
  */
 export async function adminEventFilter(adminId: string, orgScope?: string) {
-  if (orgScope === "personal") {
-    return { ownerId: adminId };
-  }
+  const scopes = orgScope ? orgScope.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const filtered = scopes.length > 0 && !scopes.includes("all");
 
-  if (orgScope && orgScope !== "all") {
-    const membership = await prisma.adminOrganizationMembership.findFirst({
-      where: { adminId, organizationId: orgScope },
-      select: { organizationId: true },
-    });
-    if (membership) {
-      return { organizationId: orgScope };
+  if (filtered) {
+    const wantsPersonal = scopes.includes("personal");
+    const requestedOrgIds = scopes.filter((s) => s !== "personal" && s !== "all");
+    let validOrgIds: string[] = [];
+    if (requestedOrgIds.length > 0) {
+      const memberships = await prisma.adminOrganizationMembership.findMany({
+        where: { adminId, organizationId: { in: requestedOrgIds } },
+        select: { organizationId: true },
+      });
+      validOrgIds = memberships.map((m) => m.organizationId);
     }
-    // Invalid org or not a member — fall through to "all"
+    const parts = [
+      ...(wantsPersonal ? [{ ownerId: adminId }] : []),
+      ...(validOrgIds.length > 0 ? [{ organizationId: { in: validOrgIds } }] : []),
+    ];
+    if (parts.length === 1) return parts[0];
+    if (parts.length > 1) return { OR: parts };
+    // Nothing requested was valid — fall through to "all"
   }
 
   const memberships = await prisma.adminOrganizationMembership.findMany({
@@ -198,7 +207,12 @@ export async function getAdminFinanceAccess(adminId: string, orgScope?: string):
   eventFilter: Prisma.EventWhereInput | null;
   hasRestrictedOrganizations: boolean;
 }> {
-  if (orgScope === "personal") {
+  const scopes = orgScope ? orgScope.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const filtered = scopes.length > 0 && !scopes.includes("all");
+  const wantsPersonal = scopes.includes("personal");
+  const requestedOrgIds = scopes.filter((s) => s !== "personal" && s !== "all");
+
+  if (filtered && wantsPersonal && requestedOrgIds.length === 0) {
     return { eventFilter: { ownerId: adminId }, hasRestrictedOrganizations: false };
   }
 
@@ -210,9 +224,15 @@ export async function getAdminFinanceAccess(adminId: string, orgScope?: string):
     m.organization.ownerId === adminId || m.permissions.includes("STRIPE_FINANCES")
   );
 
-  if (orgScope && orgScope !== "all") {
+  if (filtered) {
+    const allowedIds = allowed.filter(m => requestedOrgIds.includes(m.organizationId)).map(m => m.organizationId);
+    const parts = [
+      ...(wantsPersonal ? [{ ownerId: adminId }] : []),
+      ...(allowedIds.length === 1 ? [{ organizationId: allowedIds[0] }] : []),
+      ...(allowedIds.length > 1 ? [{ organizationId: { in: allowedIds } }] : []),
+    ];
     return {
-      eventFilter: allowed.some(m => m.organizationId === orgScope) ? { organizationId: orgScope } : null,
+      eventFilter: parts.length === 0 ? null : parts.length === 1 ? parts[0] : { OR: parts },
       hasRestrictedOrganizations: false,
     };
   }

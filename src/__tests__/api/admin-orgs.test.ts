@@ -263,8 +263,9 @@ describe("POST /api/admin/organizations/[id]/invitations", () => {
 // Accept invitation — requires existing admin account
 // ---------------------------------------------------------------------------
 describe("POST /api/admin/organizations/[id]/invitations/[token]/accept", () => {
-  it("accepting creates membership for existing admin user", async () => {
-    const createMembership = vi.fn();
+  it("accepting creates membership and this event's crew assignment for existing admin user", async () => {
+    const createMembership = vi.fn().mockResolvedValue({ id: "membership-new" });
+    const upsertAssignment = vi.fn();
     getSessionMock.mockResolvedValue({ user: { id: "user-admin" } });
     p.adminInvitation.findUnique.mockResolvedValue({
       id: "inv-1",
@@ -272,6 +273,7 @@ describe("POST /api/admin/organizations/[id]/invitations/[token]/accept", () => 
       invitedEmail: "admin@example.com",
       permissions: [AdminOrgPermission.COMMUNITY],
       accessLevel: "READ",
+      eventId: 5,
       departmentId: "dept-stage",
       role: "Stage manager",
       status: AdminInvitationStatus.PENDING,
@@ -289,6 +291,7 @@ describe("POST /api/admin/organizations/[id]/invitations/[token]/accept", () => 
           create: createMembership,
         },
         adminInvitation: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        crewAssignment: { upsert: upsertAssignment },
       }),
     );
 
@@ -297,7 +300,14 @@ describe("POST /api/admin/organizations/[id]/invitations/[token]/accept", () => 
       { params: Promise.resolve({ id: ORG_ID, token: "tok-abc" }) },
     );
     expect(res.status).toBe(200);
-    expect(createMembership).toHaveBeenCalledWith({ data: expect.objectContaining({ accessLevel: "READ", departmentId: "dept-stage", role: "Stage manager" }) });
+    expect(createMembership).toHaveBeenCalledWith({ data: expect.objectContaining({ accessLevel: "READ" }) });
+    expect(createMembership.mock.calls[0][0].data).not.toHaveProperty("departmentId");
+    expect(upsertAssignment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { eventId_membershipId: { eventId: 5, membershipId: "membership-new" } },
+        create: { eventId: 5, membershipId: "membership-new", departmentId: "dept-stage", role: "Stage manager" },
+      }),
+    );
   });
 
   it("does not create membership if an invitation is revoked during acceptance", async () => {

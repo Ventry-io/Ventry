@@ -229,9 +229,9 @@ export async function seedDevelopmentData(db: Db) {
   });
   const department = (name: string) => org.departments.find((item) => item.name === name)?.id;
   const memberships: Prisma.AdminOrganizationMembershipCreateManyInput[] = [
-    { adminId: ownerAdmin.id, organizationId: org.id, accessLevel: "WRITE", role: "Head of Organization" },
-    { adminId: supportAdmin.id, organizationId: org.id, permissions: ["SUPPORT_TICKETS"], accessLevel: "READ", departmentId: department("Security"), role: "Support" },
-    { adminId: hotelAdmin.id, organizationId: org.id, permissions: ["HOTEL_MANAGEMENT", "EVENT_APPROVAL"], accessLevel: "WRITE", departmentId: department("Hotel Desk"), role: "Hotel lead" },
+    { adminId: ownerAdmin.id, organizationId: org.id, accessLevel: "WRITE" },
+    { adminId: supportAdmin.id, organizationId: org.id, permissions: ["SUPPORT_TICKETS"], accessLevel: "READ" },
+    { adminId: hotelAdmin.id, organizationId: org.id, permissions: ["HOTEL_MANAGEMENT", "EVENT_APPROVAL"], accessLevel: "WRITE" },
   ];
   // The env dev admin owns its own events and is a full member of the org.
   if (env.ADMIN?.adminId) {
@@ -363,6 +363,16 @@ export async function seedDevelopmentData(db: Db) {
         ],
       },
     },
+  });
+  // Crew roles and departments are event-scoped.
+  const crewMembers = await db.adminOrganizationMembership.findMany({ where: { organizationId: org.id }, select: { id: true, adminId: true } });
+  const membershipOf = (adminId: string) => crewMembers.find((member) => member.adminId === adminId)?.id ?? "";
+  await db.crewAssignment.createMany({
+    data: [
+      { eventId: con.id, membershipId: membershipOf(ownerAdmin.id), role: "Head of Organization" },
+      { eventId: con.id, membershipId: membershipOf(supportAdmin.id), departmentId: department("Security"), role: "Support" },
+      { eventId: con.id, membershipId: membershipOf(hotelAdmin.id), departmentId: department("Hotel Desk"), role: "Hotel lead" },
+    ],
   });
   const stay = (early = false, late = false) => ({ needsHotel: true, earlyArrival: early, lateDeparture: late, customFieldsData: { food: "Vegetarian", rules: true, fursuiter: early } });
   const conAlex = await book(db, { userId: u.alex.id, eventId: con.id, productIds: ["seed-con-sponsor", "seed-con-shirt", "seed-room-double"], preferences: stay(true, true) });

@@ -73,6 +73,7 @@ export interface SerializedEvent {
   endDate: string;
   imageUrl: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  organizationId?: string | null;
   scanOnce?: boolean;
   communityEnabled?: boolean;
   communityOpenAfterEnd?: boolean;

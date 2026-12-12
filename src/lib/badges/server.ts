@@ -126,7 +126,7 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
           username: true,
           pronouns: true,
           country: true,
-          adminProfile: { select: { organizationMemberships: { select: { organizationId: true, role: true, department: { select: { name: true } } } } } },
+          adminProfile: { select: { organizationMemberships: { select: { organizationId: true, crewAssignments: { where: { eventId }, select: { role: true, department: { select: { name: true } } } } } } } },
           profilePictures: {
             orderBy: [
               { isPrimary: "desc" },
@@ -157,45 +157,18 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
     },
     orderBy: [{ ticketId: "asc" }],
   } satisfies Prisma.RegistrationFindManyArgs;
-  let eventCrew = new Map<string, { role: string | null; department: string | null }>();
-  const registrations = await prisma.registration.findMany(registrationQuery).catch(async (error: unknown) => {
-    // ponytail: Bridge the newer crew schema in shared development databases; remove when this branch adopts event-scoped crew.
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "P2022" ||
-      !/AdminOrganizationMembership\.(role|departmentId)/.test(error.message)) throw error;
-
-    const [rows, assignments] = await Promise.all([
-      prisma.registration.findMany({
-        ...registrationQuery,
-        include: {
-          ...registrationQuery.include,
-          user: { select: { ...registrationQuery.include.user.select, adminProfile: false } },
-        },
-      }),
-      prisma.$queryRaw<Array<{ registrationId: string; role: string | null; department: string | null }>>`
-        SELECT r."id" AS "registrationId", a."role", d."name" AS "department"
-        FROM "CrewAssignment" a
-        JOIN "AdminOrganizationMembership" m ON m."id" = a."membershipId"
-        JOIN "Admin" admin ON admin."id" = m."adminId"
-        JOIN "Registration" r ON r."userId" = admin."userId" AND r."eventId" = a."eventId"
-        JOIN "Event" e ON e."id" = a."eventId" AND e."organizationId" = m."organizationId"
-        LEFT JOIN "CrewDepartment" d ON d."id" = a."departmentId"
-        WHERE a."eventId" = ${eventId}
-      `,
-    ]);
-    eventCrew = new Map(assignments.map(assignment => [assignment.registrationId, assignment]));
-    return rows.map(row => ({ ...row, user: { ...row.user, adminProfile: null } }));
-  });
+  const registrations = await prisma.registration.findMany(registrationQuery);
 
   return Promise.all(registrations.map(async registration => {
     const ticketItem = registration.registrationItems.find(item => item.product.type === "TICKET");
     const profilePictures = await refreshSignedUrls(registration.user.profilePictures);
     const primaryPicture = profilePictures.find(picture => picture.isPrimary) || profilePictures[0];
 
-    const crew = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
-    const assignment = registration.user.isAdmin ? eventCrew.get(registration.id) : null;
+    const membership = registration.user.isAdmin ? registration.user.adminProfile?.organizationMemberships.find(m => m.organizationId === registration.event.organizationId) : null;
+    const crew = membership?.crewAssignments[0];
     return {
-      crewDepartment: assignment?.department || crew?.department?.name || null,
-      crewRole: assignment?.role || crew?.role || null,
+      crewDepartment: crew?.department?.name || null,
+      crewRole: crew?.role || null,
       id: registration.id,
       registrationId: registration.id,
       ticketId: registration.ticketId,

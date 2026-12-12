@@ -22,10 +22,11 @@ import {
 import { 
   Edit, 
   Delete, 
-  Add, 
+  Add,
   Visibility,
   QrCodeScanner,
   Badge,
+  Groups,
   Hotel,
   Palette
 } from '@mui/icons-material';
@@ -144,6 +145,16 @@ export default function EventList({ initialEvents }: EventListProps) {
           >
             <Badge fontSize="small" />
           </IconButton>
+          {params.row.organizationId ? (
+            <IconButton
+              size="small"
+              component={Link}
+              href={`/admin/events/${params.row.id}/crew`}
+              title="Crew"
+            >
+              <Groups fontSize="small" />
+            </IconButton>
+          ) : null}
           <IconButton
             size="small"
             component={Link}

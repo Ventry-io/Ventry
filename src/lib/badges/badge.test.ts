@@ -12,7 +12,6 @@ vi.mock("@/lib/prisma/prisma", () => ({
     registration: {
       findMany: vi.fn(),
     },
-    $queryRaw: vi.fn(),
   },
 }));
 
@@ -33,9 +32,8 @@ const attendee: BadgeAttendee = {
   },
 };
 
-describe("badge crew schema compatibility", () => {
+describe("badge crew", () => {
   const findMany = prisma.registration.findMany as unknown as ReturnType<typeof vi.fn>;
-  const queryRaw = prisma.$queryRaw as unknown as ReturnType<typeof vi.fn>;
   const registration = {
     id: "reg-1", ticketId: 42, status: "CONFIRMED", createdAt: new Date(),
     customFieldData: {}, preferences: {}, checkedInAt: null, checkInCount: 0,
@@ -44,44 +42,16 @@ describe("badge crew schema compatibility", () => {
     registrationItems: [],
   };
 
-  it.each(["role", "departmentId"])("loads event-scoped assignments when the old %s column is absent", async column => {
-    const { loadBadgeAttendees } = await import("./server");
-    findMany.mockReset().mockRejectedValueOnce(Object.assign(new Error(`The column AdminOrganizationMembership.${column} does not exist`), { code: "P2022" }))
-      .mockResolvedValueOnce([registration]);
-    queryRaw.mockReset().mockResolvedValueOnce([{ registrationId: "reg-1", role: "Lead", department: "Operations" }]);
-    const attendees = await loadBadgeAttendees(8, { status: "CONFIRMED" });
-    expect(attendees[0]).toMatchObject({ crewRole: "Lead", crewDepartment: "Operations" });
-    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { eventId: 8, status: "CONFIRMED" },
-      include: expect.objectContaining({ user: { select: expect.objectContaining({ adminProfile: false }) } }),
-    }));
-    const [sql, eventId] = queryRaw.mock.calls[0];
-    expect(sql.join("?")).toContain('e."organizationId" = m."organizationId"');
-    expect(sql.join("?")).toContain('WHERE a."eventId" = ?');
-    expect(eventId).toBe(8);
-  });
-
-  it("keeps organization-scoped crew working on the original schema", async () => {
+  it("uses the attendee's event-scoped crew assignment in the event's organization", async () => {
     const { loadBadgeAttendees } = await import("./server");
     findMany.mockReset().mockResolvedValueOnce([{ ...registration, user: {
       ...registration.user, adminProfile: { organizationMemberships: [
-        { organizationId: "other-org", role: "Wrong role", department: null },
-        { organizationId: "org-1", role: "Helper", department: { name: "Support" } },
+        { organizationId: "other-org", crewAssignments: [{ role: "Wrong role", department: null }] },
+        { organizationId: "org-1", crewAssignments: [{ role: "Helper", department: { name: "Support" } }] },
       ] },
     } }]);
-    queryRaw.mockReset();
     expect((await loadBadgeAttendees(8, { status: "CONFIRMED" }))[0]).toMatchObject({ crewRole: "Helper", crewDepartment: "Support" });
-    expect(queryRaw).not.toHaveBeenCalled();
-  });
-
-  it("propagates unrelated database errors", async () => {
-    const { loadBadgeAttendees } = await import("./server");
-    const error = Object.assign(new Error("The column user.username does not exist"), { code: "P2022" });
-    findMany.mockReset().mockRejectedValueOnce(error);
-    queryRaw.mockReset();
-    await expect(loadBadgeAttendees(8, { status: "CONFIRMED" })).rejects.toBe(error);
-    expect(findMany).toHaveBeenCalledTimes(1);
-    expect(queryRaw).not.toHaveBeenCalled();
+    expect(JSON.stringify(findMany.mock.calls[0][0].include.user.select.adminProfile)).toContain('"crewAssignments":{"where":{"eventId":8}');
   });
 });
 

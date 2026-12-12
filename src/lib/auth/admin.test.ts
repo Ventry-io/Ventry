@@ -95,6 +95,39 @@ describe("adminEventFilter", () => {
             select: { organizationId: true },
         });
     });
+
+    it("single valid org scope returns only that org's events", async () => {
+        prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([{ organizationId: "org-1" }]);
+        const filter = await adminEventFilter("admin-org", "org-1");
+        expect(filter).toEqual({ organizationId: { in: ["org-1"] } });
+    });
+
+    it("personal + multiple orgs combines all three as an OR", async () => {
+        prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([
+            { organizationId: "org-1" },
+            { organizationId: "org-2" },
+        ]);
+        const filter = await adminEventFilter("admin-multi", "personal,org-1,org-2");
+        expect(filter).toEqual({
+            OR: [
+                { ownerId: "admin-multi" },
+                { organizationId: { in: ["org-1", "org-2"] } },
+            ],
+        });
+    });
+
+    it("scope with only orgs the admin isn't a member of falls through to all", async () => {
+        prismaMock.adminOrganizationMembership.findMany
+            .mockResolvedValueOnce([]) // membership check for requested org ids
+            .mockResolvedValueOnce([{ organizationId: "org-1" }]); // fallback "all" lookup
+        const filter = await adminEventFilter("admin-org", "not-a-member-org");
+        expect(filter).toEqual({
+            OR: [
+                { ownerId: "admin-org" },
+                { organizationId: { in: ["org-1"] } },
+            ],
+        });
+    });
 });
 
 describe("getAdminFinanceAccess", () => {
@@ -133,5 +166,32 @@ describe("getAdminFinanceAccess", () => {
             eventFilter: { ownerId: "member" }, hasRestrictedOrganizations: false,
         });
         expect(prismaMock.adminOrganizationMembership.findMany).not.toHaveBeenCalled();
+    });
+
+    it("combines personal with multiple allowed orgs", async () => {
+        prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([
+            { organizationId: "org-1", permissions: ["STRIPE_FINANCES"], organization: { ownerId: "owner" } },
+            { organizationId: "org-2", permissions: ["STRIPE_FINANCES"], organization: { ownerId: "owner" } },
+        ]);
+        expect(await getAdminFinanceAccess("member", "personal,org-1,org-2")).toEqual({
+            eventFilter: {
+                OR: [
+                    { ownerId: "member" },
+                    { organizationId: { in: ["org-1", "org-2"] } },
+                ],
+            },
+            hasRestrictedOrganizations: false,
+        });
+    });
+
+    it("drops orgs without Finances permission from a multi-org scope", async () => {
+        prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([
+            { organizationId: "org-1", permissions: ["STRIPE_FINANCES"], organization: { ownerId: "owner" } },
+            { organizationId: "org-2", permissions: ["COMMUNITY"], organization: { ownerId: "owner" } },
+        ]);
+        expect(await getAdminFinanceAccess("member", "org-1,org-2")).toEqual({
+            eventFilter: { organizationId: "org-1" },
+            hasRestrictedOrganizations: false,
+        });
     });
 });

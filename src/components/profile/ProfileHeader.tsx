@@ -4,6 +4,7 @@ import { Box, Typography, Avatar, Chip, Stack } from "@mui/material";
 import Telegram from "@mui/icons-material/Telegram";
 import Twitter from "@mui/icons-material/Twitter";
 import Instagram from "@mui/icons-material/Instagram";
+import Verified from "@mui/icons-material/Verified";
 import Image from "next/image";
 import { getCountryFlag, getCountryByCode } from "@/lib/countries";
 
@@ -17,10 +18,12 @@ interface ProfileHeaderProps {
   country?: string | null;
   socialLinks?: { telegram?: string; twitter?: string; instagram?: string } | null;
   eventCounts?: { attended: number; upcoming: number };
+  /** Telegram account proven through the bot; only passed when the user made it public. */
+  verifiedTelegram?: { username: string | null; firstName: string | null } | null;
 }
 
 export default function ProfileHeader({
-  name, username, pronouns, profilePictures, age, showAge, country, socialLinks, eventCounts,
+  name, username, pronouns, profilePictures, age, showAge, country, socialLinks, eventCounts, verifiedTelegram,
 }: ProfileHeaderProps) {
   const primaryPicture = profilePictures.find(pic => pic.isPrimary) || profilePictures[0];
   const countryData = country ? getCountryByCode(country) : null;
@@ -60,8 +63,24 @@ export default function ProfileHeader({
           )}
         </Stack>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 2, '&:empty': { display: 'none' } }}>
+          {verifiedTelegram && (
+            <Chip
+              icon={<Telegram />}
+              variant="outlined"
+              size="small"
+              label={
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                  {verifiedTelegram.username ? `@${verifiedTelegram.username}` : verifiedTelegram.firstName ?? 'Telegram'}
+                  <Verified color="success" sx={{ fontSize: 16 }} titleAccess="Verified" />
+                </Box>
+              }
+              aria-label={`Verified Telegram: ${verifiedTelegram.username ? `@${verifiedTelegram.username}` : verifiedTelegram.firstName ?? 'connected'}`}
+              {...(verifiedTelegram.username && { component: 'a', href: `https://t.me/${encodeURIComponent(verifiedTelegram.username)}`, target: '_blank', rel: 'noopener noreferrer', clickable: true })}
+              sx={{ maxWidth: '100%' }}
+            />
+          )}
           {[
-            { handle: socialLinks?.telegram, base: 'https://t.me/', Icon: Telegram, label: 'Telegram' },
+            { handle: verifiedTelegram ? undefined : socialLinks?.telegram, base: 'https://t.me/', Icon: Telegram, label: 'Telegram' },
             { handle: socialLinks?.twitter, base: 'https://x.com/', Icon: Twitter, label: 'Twitter / X' },
             { handle: socialLinks?.instagram, base: 'https://instagram.com/', Icon: Instagram, label: 'Instagram' },
           ].map(({ handle, base, Icon, label }) => handle?.trim() ? (

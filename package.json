@@ -31,7 +31,8 @@
     "db:reset": "bash scripts/db-reset.sh",
     "db:sync": "node scripts/db-sync-overwrite.mjs",
     "db:debug": "tsx scripts/debug-db.ts",
-    "db:migrate": "./scripts/prisma-migrate-dev.mjs"
+    "db:migrate": "./scripts/prisma-migrate-dev.mjs",
+    "telegram:webhook": "node scripts/telegram-webhook.mjs"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.30",
@@ -48,6 +49,7 @@
     "@fullcalendar/timegrid": "^6.1.22",
     "@giphy/js-fetch-api": "^5.8.0",
     "@giphy/js-types": "^5.1.0",
+    "@grammyjs/auto-retry": "^2.0.2",
     "@hookform/resolvers": "^5.9.2",
     "@mui/icons-material": "^7.3.11",
     "@mui/material": "^7.3.11",
@@ -68,6 +70,7 @@
     "@zxing/browser": "^0.2.1",
     "bcrypt": "^6.0.0",
     "better-auth": "^1.7.30",
+    "grammy": "^1.48.0",
     "ioredis": "^6.0.0",
     "jotai": "^2.20.3",
     "jsonwebtoken": "^9.0.3",

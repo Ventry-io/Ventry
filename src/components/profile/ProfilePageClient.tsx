@@ -44,6 +44,7 @@ import {
 } from '@mui/icons-material';
 import ProfilePictureGallery from './ProfilePictureGallery';
 import LinkedAccounts from './LinkedAccounts';
+import TelegramConnection from './TelegramConnection';
 import MyRegistrations from './MyRegistrations';
 import { normalizeCountryCode } from '@/lib/countries';
 import { DISPLAY_NAME_MAX_LENGTH } from '@/lib/user/display-name';
@@ -995,6 +996,9 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
                       helperText={renderSocialLink('https://instagram.com/', formData.socialLinks.instagram)}
                     />
                   </Stack>
+                </Box>
+                <Box sx={sectionSx}>
+                  <TelegramConnection />
                 </Box>
               </Stack>
             )}

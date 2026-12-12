@@ -75,6 +75,7 @@ async function ProfileViewPageContent({ params }: { params: Promise<{ username: 
       socialLinks: true,
       pronouns: true,
       adminProfile: { select: { type: true } },
+      telegramAccount: { select: { username: true, firstName: true, showOnProfile: true } },
     }
   });
 
@@ -133,6 +134,7 @@ async function ProfileViewPageContent({ params }: { params: Promise<{ username: 
           showAge={!isOrganization && user.showAge}
           country={user.country}
           socialLinks={socialLinks}
+          verifiedTelegram={user.telegramAccount?.showOnProfile ? user.telegramAccount : null}
           eventCounts={user.showConventions ? { attended: attended.length, upcoming: upcoming.length } : undefined}
         />
       </Paper>

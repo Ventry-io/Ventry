@@ -7,6 +7,7 @@ vi.mock("@/lib/auth/client", () => ({ default: { changeEmail: changeEmailMock } 
 
 vi.mock("./ProfilePictureGallery", () => ({ default: () => null }));
 vi.mock("./LinkedAccounts", () => ({ default: () => null }));
+vi.mock("./TelegramConnection", () => ({ default: () => null }));
 vi.mock("./MyRegistrations", () => ({ default: () => null }));
 vi.mock("@/components/common/CountryAutocomplete", () => ({
   default: () => null,

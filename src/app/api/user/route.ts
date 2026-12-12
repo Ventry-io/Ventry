@@ -1,3 +1,4 @@
+import { verifyTurnstile } from "@/lib/auth/turnstile";
 import { type NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
@@ -7,17 +8,21 @@ import { hashPassword } from "@/lib/bcrypt";
 import { checkPasswordStrength } from "@/lib/auth/password-strength";
 import { z } from "zod";
 
-// GET: Retrieve user(s)
+// GET: Retrieve the signed-in user's own profile. Other users' private data (email, address) is never exposed.
 export async function GET(req: NextRequest) {
   try {
-    const url = new URL(req.url);
-    const userId = url.searchParams.get("userId");
+    const session = await getSession();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = new URL(req.url).searchParams.get("userId");
+    if (userId && userId !== session.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
-    // If userId provided, return specific user
-    if (userId) {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: {
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
         id: true,
         name: true,
         email: true,
@@ -41,58 +46,20 @@ export async function GET(req: NextRequest) {
         pronouns: true,
         showAge: true,
         showExactBirthdate: true,
+        showConventions: true,
         socialLinks: true,
-        createdAt: true,
-        updatedAt: true,
-      }
-      });
-
-      if (!user) {
-        return NextResponse.json({ error: "User not found" }, { status: 404 });
-      }
-
-      return NextResponse.json(user, { status: 200 });
-    }
-
-    // Return all users (with pagination)
-    const page = parseInt(url.searchParams.get("page") || "1", 10);
-    const limit = parseInt(url.searchParams.get("limit") || "10", 10);
-    const skip = (page - 1) * limit;
-
-    const users = await prisma.user.findMany({
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        country: true,
-        legalName: true,
-        profilePictures: {
-          orderBy: [
-            { order: 'asc' },
-            { isPrimary: 'desc' },
-            { createdAt: 'desc' }
-          ]
-        },
         createdAt: true,
         updatedAt: true,
       }
     });
 
-    const total = await prisma.user.count();
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
 
-    return NextResponse.json({
-      users,
-      meta: {
-        total,
-        page,
-        limit,
-        pages: Math.ceil(total / limit)
-      }
-    }, { status: 200 });
+    return NextResponse.json(user, { status: 200 });
   } catch (error) {
-    console.error("Error retrieving user(s):", error);
+    console.error("Error retrieving user:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
@@ -100,6 +67,9 @@ export async function GET(req: NextRequest) {
 // POST: Create a new user
 export async function POST(req: NextRequest) {
   try {
+    if (!await verifyTurnstile(req.headers)) {
+      return NextResponse.json({ error: "Security check failed or expired. Please retry." }, { status: 403 });
+    }
     if (!req.headers.get("content-type")?.includes("application/json")) {
       return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
     }
@@ -224,6 +194,10 @@ export async function PATCH(req: NextRequest) {
 
     const { id: _, ...updateData } = body;
 
+    if ("email" in updateData) {
+      return NextResponse.json({ error: "Use the verified email change flow to update your email address" }, { status: 400 });
+    }
+
     const parsed = userSchema.safeParse(updateData);
     if (!parsed.success) {
       return NextResponse.json({ error: z.treeifyError(parsed.error) }, { status: 400 });
@@ -296,6 +270,7 @@ export async function PATCH(req: NextRequest) {
         profilePictures: true,
         showAge: true,
         showExactBirthdate: true,
+        showConventions: true,
         socialLinks: true,
         createdAt: true,
         updatedAt: true,

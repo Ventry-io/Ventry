@@ -9,6 +9,8 @@ declare namespace NodeJS {
         BETTER_AUTH_TRUSTED_ORIGINS?: string;
         NEXTAUTH_URL?: string;
         BETTER_AUTH_SECRET: string;
+        OAUTH_PROXY_SECRET?: string;
+        OAUTH_PROXY_PRODUCTION_URL?: string;
 
 
         GOOGLE_CLIENT_ID: string;
@@ -26,5 +28,10 @@ declare namespace NodeJS {
         SMTP_FROM?: string;
 
         GIPHY_API_KEY?: string;
+
+        TELEGRAM_BOT_TOKEN?: string;
+        TELEGRAM_BOT_USERNAME?: string;
+        TELEGRAM_WEBHOOK_SECRET?: string;
+        TELEGRAM_POLLING?: string;
     }
 }

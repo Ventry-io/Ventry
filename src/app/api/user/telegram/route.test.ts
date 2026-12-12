@@ -1,0 +1,58 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const m = vi.hoisted(() => ({
+  session: vi.fn(), botFor: vi.fn(), token: vi.fn(),
+  chat: { deleteMany: vi.fn() },
+  account: { updateMany: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
+}));
+vi.mock("@/lib/auth/session", () => ({ getSession: m.session }));
+vi.mock("@/lib/prisma/prisma", () => ({
+  prisma: { telegramChat: m.chat, telegramAccount: m.account, $transaction: (ops: unknown[]) => Promise.all(ops) },
+}));
+vi.mock("@/lib/telegram/bots", () => ({ botForOrganization: m.botFor, officialBot: () => ({ username: "VentryBot" }) }));
+vi.mock("@/lib/telegram/link", () => ({ createLinkToken: m.token, LINK_TTL_MS: 600_000 }));
+import { DELETE, PATCH, POST } from "./route";
+
+const req = (method: string, body?: unknown) =>
+  new NextRequest(`https://local.dev/api/user/telegram`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.session.mockResolvedValue({ user: { id: "u1" } });
+  m.token.mockResolvedValue("code123");
+});
+
+describe("/api/user/telegram", () => {
+  it("requires a session", async () => {
+    m.session.mockResolvedValue(null);
+    expect((await POST(req("POST", {}))).status).toBe(401);
+  });
+
+  it("creates a deep link for the official bot", async () => {
+    m.botFor.mockResolvedValue({ username: "VentryBot", organizationId: null });
+    const body = await (await POST(req("POST", {}))).json();
+    expect(body.url).toBe("https://t.me/VentryBot?start=code123");
+    expect(m.token).toHaveBeenCalledWith("u1");
+  });
+
+  it("404s for an organization without its own bot instead of silently using the official one", async () => {
+    m.botFor.mockResolvedValue({ username: "VentryBot", organizationId: null });
+    expect((await POST(req("POST", { organizationId: "org1" }))).status).toBe(404);
+    expect(m.token).not.toHaveBeenCalled();
+  });
+
+  it("updates the profile privacy setting", async () => {
+    m.account.updateMany.mockResolvedValue({ count: 1 });
+    expect((await PATCH(req("PATCH", { showOnProfile: true }))).status).toBe(200);
+    expect(m.account.updateMany).toHaveBeenCalledWith({ where: { userId: "u1" }, data: { showOnProfile: true } });
+    expect((await PATCH(req("PATCH", { showOnProfile: "yes" }))).status).toBe(400);
+  });
+
+  it("disconnects the account and its private chats", async () => {
+    expect((await DELETE()).status).toBe(200);
+    expect(m.chat.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1", type: "PRIVATE" } });
+    expect(m.account.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+  });
+});

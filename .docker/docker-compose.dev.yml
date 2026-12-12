@@ -1,3 +1,4 @@
+# Testing environment for ventry development
 name: ventry-dev
 
 services:
@@ -13,6 +14,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    ports:
+      - "127.0.0.1:5001:3000"
     networks:
       ventry-internal:
       caddy-public:

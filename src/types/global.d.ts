@@ -33,5 +33,7 @@ declare namespace NodeJS {
         TELEGRAM_BOT_USERNAME?: string;
         TELEGRAM_WEBHOOK_SECRET?: string;
         TELEGRAM_POLLING?: string;
+        COMMUNICATIONS_CRON_SECRET?: string;
+        COMMUNICATION_SEND_DELAY_MS?: string;
     }
 }

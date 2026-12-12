@@ -1,0 +1,23 @@
+import { timingSafeEqual } from "node:crypto";
+import { type NextRequest, NextResponse } from "next/server";
+import { runDispatcher } from "@/lib/communications/dispatcher";
+
+/**
+ * Outbox worker for organizer messages. Call it from an external scheduler (cron, systemd timer,
+ * k8s CronJob) about once a minute with `Authorization: Bearer $COMMUNICATIONS_CRON_SECRET`.
+ */
+export async function POST(req: NextRequest) {
+  const secret = process.env.COMMUNICATIONS_CRON_SECRET;
+  if (!secret) return NextResponse.json({ error: "Dispatcher not configured" }, { status: 503 });
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const actual = Buffer.from(req.headers.get("authorization") ?? "");
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  try {
+    return NextResponse.json(await runDispatcher(process.env.BETTER_AUTH_URL ?? ""));
+  } catch (error) {
+    console.error("Communication dispatcher failed:", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+  }
+}

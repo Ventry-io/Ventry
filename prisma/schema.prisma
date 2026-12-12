@@ -262,6 +262,8 @@ model Event {
   hotelRooms          HotelRoom[]
   roomGroups          RoomGroup[]
   roomAuditLogs       RoomAuditLog[]
+  communicationCampaigns CommunicationCampaign[]
+  communicationTemplates CommunicationTemplate[]
 }
 
 model CommunityPost {
@@ -391,6 +393,8 @@ model Registration {
   checkedInByAdminId String?
   checkInCount      Int                   @default(0)
   communityNotifications Boolean          @default(true)
+  /// Opt-out for optional (marketing) organizer messages. Transactional notices ignore it.
+  marketingOptOut         Boolean                  @default(false)
   payments          Payment[]
   checkInLogs       RegistrationCheckInLog[]
   checkedInBy       Admin?                @relation("RegistrationCheckedInByAdmin", fields: [checkedInByAdminId], references: [id])
@@ -656,6 +660,7 @@ enum AdminOrgPermission {
   EVENT_APPROVAL
   STRIPE_FINANCES
   HOTEL_MANAGEMENT
+  COMMUNICATIONS
 }
 
 enum AdminInvitationStatus {
@@ -891,4 +896,95 @@ model TelegramChat {
 
   @@unique([botId, chatId])
   @@index([userId])
+}
+
+// ---- Event communication center ------------------------------------------------------
+
+enum CommunicationCategory {
+  TRANSACTIONAL
+  MARKETING
+}
+
+enum CommunicationCampaignStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
+enum CommunicationChannel {
+  EMAIL
+  IN_APP
+}
+
+enum CommunicationDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model CommunicationTemplate {
+  id        String   @id @default(cuid())
+  eventId   Int
+  name      String
+  subject   String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
+
+/// One organizer message. `filter` is the immutable audience criteria; it is resolved
+/// into deliveries when the dispatcher claims the campaign. Actor ids are kept without
+/// FKs so the audit entry survives deleted admins.
+model CommunicationCampaign {
+  id                    String                      @id @default(cuid())
+  eventId               Int
+  createdByAdminId      String
+  createdByUserId       String
+  cancelledByAdminId    String?
+  category              CommunicationCategory
+  channels              CommunicationChannel[]
+  subject               String
+  body                  String
+  filter                Json
+  status                CommunicationCampaignStatus @default(SCHEDULED)
+  scheduledAt           DateTime                    @default(now())
+  /// Audience size confirmed by the sender at creation time.
+  confirmedAudienceSize Int
+  startedAt             DateTime?
+  completedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime                    @default(now())
+  event                 Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  deliveries            CommunicationDelivery[]
+
+  @@index([eventId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+/// One message job per recipient and channel; the unique key prevents double sends.
+model CommunicationDelivery {
+  id                String                      @id @default(cuid())
+  campaignId        String
+  registrationId    String
+  userId            String
+  channel           CommunicationChannel
+  status            CommunicationDeliveryStatus @default(PENDING)
+  attempts          Int                         @default(0)
+  nextAttemptAt     DateTime                    @default(now())
+  lockedAt          DateTime?
+  lastError         String?
+  providerMessageId String?
+  sentAt            DateTime?
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+  campaign          CommunicationCampaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, registrationId, channel])
+  @@index([campaignId, status, nextAttemptAt])
 }

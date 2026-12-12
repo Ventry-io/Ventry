@@ -32,7 +32,7 @@ function AdminEventSelectContent() {
       {events.map(event => <MenuItem key={event.id} value={String(event.id)}>{event.name}</MenuItem>)}
     </TextField>
     {selectedId && events.some(event => String(event.id) === selectedId) && <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}>
-      {[["", "Event settings"], ["/page-designer", "Page designer"], ["/check-in", "Check-in"], ["/badges", "Badges"], ["/community", "Community"], ["/rooms", "Rooms"]].map(([suffix, label]) => <Button key={label} href={`/admin/events/${selectedId}${suffix}`}>{label}</Button>)}
+      {[["", "Event settings"], ["/page-designer", "Page designer"], ["/check-in", "Check-in"], ["/badges", "Badges"], ["/community", "Community"], ["/rooms", "Rooms"], ["/communications", "Communications"]].map(([suffix, label]) => <Button key={label} href={`/admin/events/${selectedId}${suffix}`}>{label}</Button>)}
       <Button href={`/events/${selectedId}`}>Public page</Button>
     </Stack>}
   </Box>;

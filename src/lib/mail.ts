@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import type Mail from "nodemailer/lib/mailer";
 
 export const mailTransport = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
@@ -14,14 +15,15 @@ export const mailTransport = nodemailer.createTransport({
 });
 
 
-export async function sendMail(to: string, subject: string, html: string) {
+export async function sendMail(to: string, subject: string, html: string, extra?: Pick<Mail.Options, "messageId" | "headers">) {
     try {
         console.log(`📮 SMTP send attempt -> host=${process.env.SMTP_HOST}:${process.env.SMTP_PORT} to=${to} subject=${subject}`);
         const sentMail = await mailTransport.sendMail({
             from: process.env.SMTP_FROM,
             to,
             subject,
-            html
+            html,
+            ...extra,
         });
 
         if (sentMail.messageId) console.log(`Mail sent to ${to}: ${sentMail.messageId}`);
@@ -31,7 +33,7 @@ export async function sendMail(to: string, subject: string, html: string) {
         });
 
         const error = sentMail.rejected.find(r => r === to);
-        return { success: !error, error };
+        return { success: !error, error, messageId: sentMail.messageId };
     } catch (err) {
         console.error(`Mail transport error sending to ${to}:`, err);
         return { success: false, error: err };

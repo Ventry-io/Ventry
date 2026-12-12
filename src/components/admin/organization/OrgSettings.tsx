@@ -51,7 +51,7 @@ function useOrigin() {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type OrgPermission = "COMMUNITY" | "SUPPORT_TICKETS" | "EVENT_APPROVAL" | "STRIPE_FINANCES" | "HOTEL_MANAGEMENT";
+type OrgPermission = "COMMUNITY" | "SUPPORT_TICKETS" | "EVENT_APPROVAL" | "STRIPE_FINANCES" | "HOTEL_MANAGEMENT" | "COMMUNICATIONS";
 type InvitationStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED";
 
 interface OrgSummary {
@@ -104,6 +104,7 @@ const PERMISSION_LABELS: Record<OrgPermission, string> = {
   EVENT_APPROVAL: "Event Approval",
   STRIPE_FINANCES: "Finances",
   HOTEL_MANAGEMENT: "Hotel & Rooms",
+  COMMUNICATIONS: "Communications",
 };
 
 const ALL_PERMISSIONS: OrgPermission[] = [
@@ -112,6 +113,7 @@ const ALL_PERMISSIONS: OrgPermission[] = [
   "EVENT_APPROVAL",
   "STRIPE_FINANCES",
   "HOTEL_MANAGEMENT",
+  "COMMUNICATIONS",
 ];
 
 const STATUS_COLOR: Record<

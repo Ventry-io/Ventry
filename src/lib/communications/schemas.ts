@@ -14,7 +14,7 @@ const templated = (max: number) =>
 
 export const messageSchema = z.object({
   category: z.enum(["TRANSACTIONAL", "MARKETING"]),
-  channels: z.array(z.enum(["EMAIL", "IN_APP"])).min(1).transform((c) => [...new Set(c)]),
+  channels: z.array(z.enum(["EMAIL", "IN_APP", "TELEGRAM"])).min(1).transform((c) => [...new Set(c)]),
   subject: templated(200),
   body: templated(10_000),
   filter: audienceFilterSchema,

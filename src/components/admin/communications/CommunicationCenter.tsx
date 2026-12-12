@@ -27,7 +27,7 @@ import {
 
 type Product = { id: string; name: string; type: string };
 type Template = { id: string; name: string; subject: string; body: string };
-type Stats = Record<"PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED", number>;
+type Stats = Record<"PENDING" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "UNCONFIRMED", number>;
 type Campaign = {
   id: string;
   subject: string;
@@ -174,6 +174,7 @@ export default function CommunicationCenter({
               <FormGroup row>
                 <FormControlLabel control={<Checkbox checked={channels.includes("EMAIL")} onChange={() => toggle(channels, "EMAIL", setChannels)} />} label="Email" />
                 <FormControlLabel control={<Checkbox checked={channels.includes("IN_APP")} onChange={() => toggle(channels, "IN_APP", setChannels)} />} label="In-app notification" />
+                <FormControlLabel control={<Checkbox checked={channels.includes("TELEGRAM")} onChange={() => toggle(channels, "TELEGRAM", setChannels)} />} label="Telegram" />
               </FormGroup>
               {templates.length > 0 && (
                 <TextField
@@ -293,7 +294,7 @@ export default function CommunicationCenter({
                   <TableCell>Sent by</TableCell>
                   <TableCell>Scheduled</TableCell>
                   <TableCell align="right">Audience</TableCell>
-                  <TableCell align="right">Sent / skipped / failed</TableCell>
+                  <TableCell align="right">Sent / skipped / failed / unconfirmed</TableCell>
                   <TableCell />
                 </TableRow>
               </TableHead>
@@ -306,7 +307,7 @@ export default function CommunicationCenter({
                     <TableCell>{c.createdBy}</TableCell>
                     <TableCell>{new Date(c.scheduledAt).toLocaleString()}</TableCell>
                     <TableCell align="right">{c.confirmedAudienceSize}</TableCell>
-                    <TableCell align="right">{c.stats.SENT} / {c.stats.SKIPPED} / {c.stats.FAILED}</TableCell>
+                    <TableCell align="right">{c.stats.SENT} / {c.stats.SKIPPED} / {c.stats.FAILED} / {c.stats.UNCONFIRMED}</TableCell>
                     <TableCell>
                       {canWrite && c.status === "SCHEDULED" && (
                         <Button

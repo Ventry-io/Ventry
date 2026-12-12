@@ -4,6 +4,9 @@ import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
 import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
+import { decideTelegramRetry, defaultDeliveryPolicy } from "@/lib/telegram/delivery";
+import { TelegramError } from "@/lib/telegram/errors";
+import { sendTelegramToUser } from "@/lib/telegram/send";
 import { type AudienceCategory, audienceFilterSchema, buildAudienceWhere } from "./audience";
 import { renderTemplate } from "./template";
 import { unsubscribeUrl } from "./unsubscribe";
@@ -54,7 +57,7 @@ export async function claimDueCampaigns(now = new Date()) {
   return claimed;
 }
 
-type Campaign = Prisma.CommunicationCampaignGetPayload<{ include: { event: { select: { id: true; name: true } } } }>;
+type Campaign = Prisma.CommunicationCampaignGetPayload<{ include: { event: { select: { id: true; name: true; organizationId: true } } } }>;
 
 async function deliver(
   delivery: { id: string; registrationId: string; userId: string; channel: string },
@@ -66,7 +69,7 @@ async function deliver(
     select: { ticketId: true, marketingOptOut: true, user: { select: { name: true, email: true } } },
   });
   // Consent is rechecked at send time: an opt-out after scheduling still wins.
-  if (!registration || (campaign.category === "MARKETING" && registration.marketingOptOut)) return { skipped: true };
+  if (!registration || (campaign.category === "MARKETING" && registration.marketingOptOut)) return { skipped: "Recipient opted out or left the event" };
 
   const values = { name: registration.user.name ?? "Attendee", eventName: campaign.event.name, ticketId: String(registration.ticketId) };
   const subject = renderTemplate(campaign.subject, values);
@@ -74,11 +77,18 @@ async function deliver(
   const eventUrl = `${baseUrl}/events/${campaign.eventId}`;
 
   if (delivery.channel === "IN_APP") {
-    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`);
+    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, { telegram: false });
     return {};
   }
 
   const unsubscribe = campaign.category === "MARKETING" ? unsubscribeUrl(baseUrl, delivery.registrationId) : undefined;
+
+  if (delivery.channel === "TELEGRAM") {
+    const text = [subject, body, eventUrl, unsubscribe && `Unsubscribe: ${unsubscribe}`].filter(Boolean).join("\n\n");
+    const messageId = await sendTelegramToUser(delivery.userId, text, campaign.event.organizationId);
+    return messageId === null ? { skipped: "Telegram not connected" } : { providerMessageId: String(messageId) };
+  }
+
   const html = await renderComponentToHTML(EventMessageMail, { eventName: campaign.event.name, subject, body, eventUrl, unsubscribeUrl: unsubscribe });
   const host = new URL(baseUrl || "http://localhost").hostname;
   const result = await sendMail(registration.user.email, subject, html, {
@@ -121,7 +131,7 @@ export async function processDeliveries(baseUrl: string, now = new Date()) {
     if (!campaign) {
       campaign = await prisma.communicationCampaign.findUniqueOrThrow({
         where: { id: delivery.campaignId },
-        include: { event: { select: { id: true, name: true } } },
+        include: { event: { select: { id: true, name: true, organizationId: true } } },
       });
       campaigns.set(campaign.id, campaign);
     }
@@ -131,20 +141,22 @@ export async function processDeliveries(baseUrl: string, now = new Date()) {
       await prisma.communicationDelivery.update({
         where: { id: delivery.id },
         data: result.skipped
-          ? { status: "SKIPPED", lockedAt: null, lastError: "Recipient opted out or left the event" }
+          ? { status: "SKIPPED", lockedAt: null, lastError: result.skipped }
           : { status: "SENT", lockedAt: null, sentAt: new Date(), providerMessageId: result.providerMessageId ?? null, lastError: null },
       });
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-      const final = attempt >= MAX_ATTEMPTS;
+      let status: "PENDING" | "FAILED" | "UNCONFIRMED" = attempt >= MAX_ATTEMPTS ? "FAILED" : "PENDING";
+      let delayMs = retryDelayMs(attempt);
+      // Telegram decides its own retry: a timed-out send may have arrived, so it is never blindly resent.
+      if (error instanceof TelegramError) {
+        const decision = decideTelegramRetry(error, { policy: defaultDeliveryPolicy(campaign.category), attempt, maxAttempts: MAX_ATTEMPTS });
+        status = decision.action === "retry" ? "PENDING" : decision.action === "fail" ? "FAILED" : "UNCONFIRMED";
+        if (decision.action === "retry") delayMs = decision.delayMs;
+      }
       await prisma.communicationDelivery.update({
         where: { id: delivery.id },
-        data: {
-          status: final ? "FAILED" : "PENDING",
-          lockedAt: null,
-          lastError: message,
-          nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempt)),
-        },
+        data: { status, lockedAt: null, lastError: message, nextAttemptAt: new Date(now.getTime() + delayMs) },
       });
     }
     if (delivery.channel === "EMAIL" && SEND_DELAY_MS > 0) await sleep(SEND_DELAY_MS);
@@ -176,7 +188,7 @@ export async function campaignStats(campaignIds: string[]) {
   });
   const stats: Record<string, Record<string, number>> = {};
   for (const row of rows) {
-    stats[row.campaignId] ??= { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0 };
+    stats[row.campaignId] ??= { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0, UNCONFIRMED: 0 };
     stats[row.campaignId][row.status] = row._count._all;
   }
   return stats;

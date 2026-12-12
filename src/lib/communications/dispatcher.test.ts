@@ -9,6 +9,7 @@ vi.mock("@/lib/prisma/prisma", () => ({
 }));
 vi.mock("@/lib/mail", () => ({ sendMail: vi.fn() }));
 vi.mock("@/lib/notifications", () => ({ createNotification: vi.fn() }));
+vi.mock("@/lib/telegram/send", () => ({ sendTelegramToUser: vi.fn() }));
 vi.mock("@/lib/helpers/html", () => ({ renderComponentToHTML: vi.fn(async () => "<html/>") }));
 process.env.COMMUNICATION_SEND_DELAY_MS = "0";
 process.env.BETTER_AUTH_SECRET = "test-secret";
@@ -16,6 +17,8 @@ process.env.BETTER_AUTH_SECRET = "test-secret";
 import { sendMail } from "@/lib/mail";
 import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
+import { TelegramError } from "@/lib/telegram/errors";
+import { sendTelegramToUser } from "@/lib/telegram/send";
 import { claimDueCampaigns, MAX_ATTEMPTS, processDeliveries } from "./dispatcher";
 
 const m = prisma as unknown as {
@@ -32,7 +35,7 @@ const campaign = {
   channels: ["EMAIL"],
   subject: "Hi {{name}}",
   body: "Body",
-  event: { id: 9, name: "Con" },
+  event: { id: 9, name: "Con", organizationId: "org1" },
 };
 const delivery = (over: object = {}) => ({
   id: "d1", status: "PENDING", lockedAt: null, attempts: 0, registrationId: "r1", userId: "u1", channel: "EMAIL", campaignId: "c1", ...over,
@@ -119,7 +122,7 @@ describe("processDeliveries", () => {
   it("delivers in-app notifications", async () => {
     m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "IN_APP" })]);
     await processDeliveries("https://ventry.test");
-    expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9");
+    expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9", { telegram: false });
     expect(mockedSendMail).not.toHaveBeenCalled();
   });
 
@@ -129,5 +132,44 @@ describe("processDeliveries", () => {
     m.communicationDelivery.count.mockResolvedValue(0);
     await processDeliveries("https://ventry.test");
     expect(m.communicationCampaign.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "c1", status: "SENDING" }, data: expect.objectContaining({ status: "SENT" }) }));
+  });
+
+  describe("telegram", () => {
+    const telegram = sendTelegramToUser as unknown as ReturnType<typeof vi.fn>;
+    const status = () => m.communicationDelivery.update.mock.calls[0][0].data;
+
+    it("sends via the organization bot with unsubscribe link and stores the message id", async () => {
+      telegram.mockResolvedValue(42);
+      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      await processDeliveries("https://ventry.test");
+      expect(telegram).toHaveBeenCalledWith("u1", expect.stringMatching(/^Hi Ada\n\nBody\n\nhttps:\/\/ventry.test\/events\/9\n\nUnsubscribe: /), "org1");
+      expect(status()).toMatchObject({ status: "SENT", providerMessageId: "42" });
+    });
+
+    it("skips users without a reachable chat", async () => {
+      telegram.mockResolvedValue(null);
+      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      await processDeliveries("https://ventry.test");
+      expect(status()).toMatchObject({ status: "SKIPPED", lastError: "Telegram not connected" });
+    });
+
+    it("never resends an unclear marketing delivery", async () => {
+      telegram.mockRejectedValue(new TelegramError("delivery_unknown", "sendMessage", "timeout"));
+      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      await processDeliveries("https://ventry.test");
+      expect(status().status).toBe("UNCONFIRMED");
+    });
+
+    it("retries rate limits after Telegram's retry_after and fails unreachable chats", async () => {
+      telegram.mockRejectedValueOnce(new TelegramError("rate_limited", "sendMessage", "429", 429, 30));
+      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      await processDeliveries("https://ventry.test", new Date(0));
+      expect(status()).toMatchObject({ status: "PENDING", nextAttemptAt: new Date(30_000) });
+
+      m.communicationDelivery.update.mockClear();
+      telegram.mockRejectedValueOnce(new TelegramError("recipient_unreachable", "sendMessage", "blocked", 403));
+      await processDeliveries("https://ventry.test");
+      expect(status().status).toBe("FAILED");
+    });
   });
 });

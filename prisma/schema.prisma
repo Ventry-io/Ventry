@@ -915,6 +915,7 @@ enum CommunicationCampaignStatus {
 enum CommunicationChannel {
   EMAIL
   IN_APP
+  TELEGRAM
 }
 
 enum CommunicationDeliveryStatus {
@@ -923,6 +924,8 @@ enum CommunicationDeliveryStatus {
   SENT
   FAILED
   SKIPPED
+  /// Telegram outcome unclear (timeout/5xx); may have arrived, never resent.
+  UNCONFIRMED
 }
 
 model CommunicationTemplate {

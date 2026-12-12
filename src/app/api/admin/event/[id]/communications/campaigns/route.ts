@@ -28,7 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       campaigns: campaigns.map((c) => ({
         ...c,
         createdBy: names.get(c.createdByUserId) ?? "Former admin",
-        stats: stats[c.id] ?? { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0 },
+        stats: stats[c.id] ?? { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0, UNCONFIRMED: 0 },
       })),
     });
   } catch (error) {

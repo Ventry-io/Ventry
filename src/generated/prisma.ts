@@ -14,6 +14,7 @@ export {
   ProductType,
   RegistrationStatus,
   SupportTicketStatus,
+  TelegramChatType,
 } from "./prisma/client";
 
 export type {

@@ -28,5 +28,10 @@ declare namespace NodeJS {
         SMTP_FROM?: string;
 
         GIPHY_API_KEY?: string;
+
+        TELEGRAM_BOT_TOKEN?: string;
+        TELEGRAM_BOT_USERNAME?: string;
+        TELEGRAM_WEBHOOK_SECRET?: string;
+        TELEGRAM_POLLING?: string;
     }
 }

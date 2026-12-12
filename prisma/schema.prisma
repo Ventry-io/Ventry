@@ -65,6 +65,8 @@ model User {
   postModerationLogs   PostModerationLog[] @relation("UserPostModerationLogs")
   notifications        Notification[]
   usernameHistory      UsernameHistory[]
+  telegramAccount      TelegramAccount?
+  telegramChats        TelegramChat[]
 
   @@map("user")
 }
@@ -118,6 +120,7 @@ model AdminOrganization {
   invitations AdminInvitation[]
   departments CrewDepartment[]
   crewResources Json @default("[]")
+  telegramBot TelegramBot?
 }
 
 model AdminOrganizationMembership {
@@ -804,4 +807,60 @@ model RoomAuditLog {
   event        Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([eventId, createdAt])
+}
+
+// ---- Telegram ----------------------------------------------------------------------------
+
+enum TelegramChatType {
+  PRIVATE
+  GROUP
+  SUPERGROUP
+  CHANNEL
+}
+
+/// Telegram identity proven by sending a bot a one-time /start code from that account.
+model TelegramAccount {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  telegramId    BigInt   @unique
+  username      String?
+  firstName     String?
+  /// Privacy setting: show as verified social account on the public profile.
+  showOnProfile Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Organization-owned bot used instead of the official one. `token` is AES-GCM encrypted.
+model TelegramBot {
+  id             String            @id @default(cuid())
+  organizationId String            @unique
+  telegramId     BigInt            @unique
+  username       String
+  token          String
+  webhookSecret  String
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  organization   AdminOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// Chat a bot may post into: a private chat after /start, or a group/channel the bot was added to.
+/// `botId` is the bot's Telegram id (official or organization bot), so no FK.
+model TelegramChat {
+  id        String           @id @default(cuid())
+  botId     BigInt
+  chatId    BigInt
+  type      TelegramChatType
+  title     String?
+  /// Private chat: the linked user. Group/channel: the Ventry user who added the bot, if linked.
+  userId    String?
+  /// false once the bot was blocked, removed or lost permission to post.
+  canPost   Boolean          @default(true)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  user      User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, chatId])
+  @@index([userId])
 }

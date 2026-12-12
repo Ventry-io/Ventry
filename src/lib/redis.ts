@@ -81,6 +81,30 @@ export async function clearProductStock(productId: string): Promise<void> {
     await redis.del(key);
 }
 
+/**
+ * Marks `key` as taken for `ttlSeconds`; false when it already was. Fails open (true) without Redis,
+ * so callers must tolerate the rare duplicate.
+ */
+export async function claimOnce(key: string, ttlSeconds: number): Promise<boolean> {
+  if (!redisUrl) return true;
+  try {
+    const redis = await ensureRedis();
+    return (await redis.set(key, "1", "EX", ttlSeconds, "NX")) === "OK";
+  } catch (error) {
+    console.warn("[redis] claimOnce failed, continuing without dedupe:", error instanceof Error ? error.message : error);
+    return true;
+  }
+}
+
+export async function releaseClaim(key: string): Promise<void> {
+  if (!redisUrl) return;
+  try {
+    await (await ensureRedis()).del(key);
+  } catch {
+    // The claim expires on its own.
+  }
+}
+
 export function isRedisConfigured() {
   return Boolean(redisUrl);
 }

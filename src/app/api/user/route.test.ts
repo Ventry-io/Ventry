@@ -479,28 +479,42 @@ describe("App Router: /api/user POST", () => {
 describe("App Router: /api/user GET", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
   });
 
-  it("returns 404 when the requested user does not exist", async () => {
-    prismaMock.user.findUnique.mockResolvedValue(null);
-
-    const response = await userRoute.GET(
-      getRequest("http://localhost/api/user?userId=missing-user"),
-    );
-
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toEqual({ error: "User not found" });
+  it("requires authentication and never lists users", async () => {
+    mockedGetSession.mockResolvedValue(null);
+    for (const url of ["http://localhost/api/user", "http://localhost/api/user?userId=user-1", "http://localhost/api/user?page=1&limit=100"]) {
+      const response = await userRoute.GET(getRequest(url));
+      expect(response.status).toBe(401);
+    }
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.user.findMany).not.toHaveBeenCalled();
   });
 
-  it("returns the requested user by id", async () => {
+  it("refuses to return another user's private data", async () => {
+    const response = await userRoute.GET(getRequest("http://localhost/api/user?userId=user-2"));
+
+    expect(response.status).toBe(403);
+    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("returns the signed-in user's own profile", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ id: "user-1", name: "Valid Name" });
 
-    const response = await userRoute.GET(
-      getRequest("http://localhost/api/user?userId=user-1"),
-    );
+    const response = await userRoute.GET(getRequest("http://localhost/api/user"));
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ id: "user-1" });
+    expect(prismaMock.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "user-1" } }));
+  });
+
+  it("returns 404 when the signed-in user no longer exists", async () => {
+    prismaMock.user.findUnique.mockResolvedValue(null);
+
+    const response = await userRoute.GET(getRequest("http://localhost/api/user"));
+
+    expect(response.status).toBe(404);
   });
 });
 

@@ -39,6 +39,7 @@ import { z } from "zod";
 import { useSearchParams } from "next/navigation";
 
 import CrewHub, { CrewAssignmentFields } from "./CrewHub";
+import OrgTelegramBot from "./OrgTelegramBot";
 import type { CrewAssignment } from "@/types/schemas/crew";
 
 const subscribeToOrigin = () => () => {};
@@ -443,6 +444,7 @@ function OrgDashboard({
           <Tab label="Details" />
           <Tab label="Members" />
           <Tab label="Invitations" />
+          <Tab label="Telegram" />
         </Tabs>
 
         <Box sx={{ p: { xs: 2, sm: 3 } }}>
@@ -466,6 +468,7 @@ function OrgDashboard({
           {tab === 3 && (
             <OrgInvitationsTab orgId={org.id} isOwner={isOwner} />
           )}
+          {tab === 4 && <OrgTelegramBot orgId={org.id} isOwner={isOwner} />}
         </Box>
       </Paper>
     </Box>

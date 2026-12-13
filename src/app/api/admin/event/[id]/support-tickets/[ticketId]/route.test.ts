@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+vi.mock("@/lib/notification-preferences", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notification-preferences")>()),
+  allowsEventEmail: vi.fn(async () => true),
+  eventChannels: vi.fn(async () => ["IN_APP"]),
+}));
 vi.mock("@/generated/prisma", () => ({
   NotificationType: {
     EVENT: "EVENT",

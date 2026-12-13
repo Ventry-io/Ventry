@@ -2,6 +2,7 @@ import EventMessageMail from "@/components/emails/EventMessageMail";
 import type { Prisma } from "@/generated/prisma";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
+import { ALL_CHANNELS as CHANNELS, type Channel, allowedChannels } from "@/lib/notification-preferences";
 import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
 import { decideTelegramRetry, defaultDeliveryPolicy } from "@/lib/telegram/delivery";
@@ -11,8 +12,8 @@ import { type AudienceCategory, audienceFilterSchema, buildAudienceWhere } from 
 import { renderTemplate } from "./template";
 import { unsubscribeUrl } from "./unsubscribe";
 
-export type Channel = "EMAIL" | "IN_APP" | "TELEGRAM";
-export const CHANNELS: Channel[] = ["IN_APP", "TELEGRAM", "EMAIL"];
+export { CHANNELS, type Channel };
+
 /**
  * Deliveries per channel and dispatcher run. Channels have separate quotas so a slow SMTP queue never
  * holds back Telegram or in-app messages.
@@ -89,19 +90,38 @@ async function deliver(
 ) {
   const registration = await prisma.registration.findFirst({
     where: { id: delivery.registrationId, eventId: campaign.eventId },
-    select: { ticketId: true, marketingOptOut: true, user: { select: { name: true, email: true } } },
+    select: {
+      ticketId: true,
+      marketingOptOut: true,
+      notificationsMuted: true,
+      user: { select: { name: true, email: true, notifyEmail: true, notifyTelegram: true, notifyInApp: true } },
+    },
   });
-  // Consent is rechecked at send time: an opt-out after scheduling still wins.
-  if (!registration || (campaign.category === "MARKETING" && registration.marketingOptOut)) return { skipped: "Recipient opted out or left the event" };
+  if (!registration) return { skipped: "Recipient left the event" };
+
+  // Consent and channel settings are rechecked at send time: a change after scheduling still wins.
+  const requested = campaign.channels as Channel[];
+  const marketing = campaign.category === "MARKETING";
+  const allowed = allowedChannels(requested, registration.user, {
+    marketing,
+    muted: registration.notificationsMuted,
+    marketingOptOut: registration.marketingOptOut,
+  });
+  const channel = delivery.channel as Channel;
+  // Operational message whose channels are all disabled: deliver it in-app instead, once (on the first channel's job).
+  const inAppFallback = !requested.includes("IN_APP") && allowed.includes("IN_APP") && channel === requested[0];
+  if (!allowed.includes(channel) && !inAppFallback) {
+    return { skipped: marketing && (registration.marketingOptOut || registration.notificationsMuted) ? "Recipient opted out or muted the event" : "Channel disabled by recipient" };
+  }
 
   const values = { name: registration.user.name ?? "Attendee", eventName: campaign.event.name, ticketId: String(registration.ticketId) };
   const subject = renderTemplate(campaign.subject, values);
   const body = renderTemplate(campaign.body, values);
   const eventUrl = `${baseUrl}/events/${campaign.eventId}`;
 
-  if (delivery.channel === "IN_APP") {
-    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, { telegram: false });
-    return {};
+  if (channel === "IN_APP" || inAppFallback) {
+    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, { channels: ["IN_APP"] });
+    return inAppFallback ? { providerMessageId: "in-app fallback" } : {};
   }
 
   const unsubscribe = campaign.category === "MARKETING" ? unsubscribeUrl(baseUrl, delivery.registrationId) : undefined;
@@ -123,27 +143,30 @@ async function deliver(
   return { providerMessageId: result.messageId };
 }
 
-/** Process one batch of due deliveries across all sending campaigns. Safe to run concurrently. */
+/** All channels in parallel; each channel is an independent lane (see processChannel). */
 export async function processDeliveries(baseUrl: string, now = new Date()) {
-  const batches = await Promise.all(
-    CHANNELS.map((channel) =>
-      prisma.communicationDelivery.findMany({
-        where: {
-          channel,
-          campaign: { status: "SENDING" },
-          OR: [
-            { status: "PENDING", nextAttemptAt: { lte: now } },
-            { status: "SENDING", lockedAt: { lt: new Date(now.getTime() - STALE_LOCK_MS) } },
-          ],
-        },
-        orderBy: { nextAttemptAt: "asc" },
-        take: BATCH_SIZE[channel],
-        select: { id: true, status: true, lockedAt: true, attempts: true, registrationId: true, userId: true, channel: true, campaignId: true },
-      }),
-    ),
-  );
-  // Fast channels first, so throttled email never delays them.
-  const due = batches.flat();
+  const counts = await Promise.all(CHANNELS.map((channel) => processChannel(baseUrl, channel, now)));
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
+/**
+ * Process one batch of one channel across all sending campaigns. Channels never wait for each other:
+ * a slow SMTP batch does not hold back Telegram or in-app. Safe to run concurrently.
+ */
+export async function processChannel(baseUrl: string, channel: Channel, now = new Date()) {
+  const due = await prisma.communicationDelivery.findMany({
+    where: {
+      channel,
+      campaign: { status: "SENDING" },
+      OR: [
+        { status: "PENDING", nextAttemptAt: { lte: now } },
+        { status: "SENDING", lockedAt: { lt: new Date(now.getTime() - STALE_LOCK_MS) } },
+      ],
+    },
+    orderBy: { nextAttemptAt: "asc" },
+    take: BATCH_SIZE[channel],
+    select: { id: true, status: true, lockedAt: true, attempts: true, registrationId: true, userId: true, channel: true, campaignId: true },
+  });
 
   const campaigns = new Map<string, Campaign>();
   let processed = 0;
@@ -204,6 +227,7 @@ async function completeFinishedCampaigns() {
   }
 }
 
+/** One full run (claim + every channel). Used by the manual/cron route; the scheduler runs lanes itself. */
 export async function runDispatcher(baseUrl: string) {
   const claimed = await claimDueCampaigns();
   const processed = await processDeliveries(baseUrl);

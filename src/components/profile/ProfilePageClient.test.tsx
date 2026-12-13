@@ -91,7 +91,7 @@ describe("Profile settings tabs", () => {
   it("keeps edits across tabs and saves changes from multiple sections together", async () => {
     const fetchMock = setupFetch();
     render(<ProfilePageClient user={BASE_USER} />);
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByLabelText('Telegram')).not.toBeInTheDocument();
 

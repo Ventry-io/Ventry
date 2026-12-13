@@ -32,7 +32,7 @@ const campaign = {
   id: "c1",
   eventId: 9,
   category: "MARKETING",
-  channels: ["EMAIL"],
+  channels: ["EMAIL", "IN_APP", "TELEGRAM"],
   subject: "Hi {{name}}",
   body: "Body",
   event: { id: 9, name: "Con", organizationId: "org1" },
@@ -45,12 +45,20 @@ const delivery = (over: object = {}) => ({
 const due = (jobs: Array<{ channel: string }>) =>
   m.communicationDelivery.findMany.mockImplementation(async ({ where }: { where: { channel: string } }) => jobs.filter((job) => job.channel === where.channel));
 
+const reg = ({ email = "ada@example.com", marketingOptOut = false, muted = false, prefs = {} }: { email?: string; marketingOptOut?: boolean; muted?: boolean; prefs?: object } = {}) =>
+  m.registration.findFirst.mockResolvedValue({
+    ticketId: 1,
+    marketingOptOut,
+    notificationsMuted: muted,
+    user: { name: "Ada", email, notifyEmail: true, notifyTelegram: true, notifyInApp: true, ...prefs },
+  });
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.communicationCampaign.findUniqueOrThrow.mockResolvedValue(campaign);
   m.communicationCampaign.findMany.mockResolvedValue([]);
   m.communicationDelivery.updateMany.mockResolvedValue({ count: 1 });
-  m.registration.findFirst.mockResolvedValue({ ticketId: 1, marketingOptOut: false, user: { name: "Ada", email: "ada@example.com" } });
+  reg({ marketingOptOut: false, email: "ada@example.com" });
   mockedSendMail.mockResolvedValue({ success: true, messageId: "m-1" });
 });
 
@@ -97,7 +105,7 @@ describe("processDeliveries", () => {
 
   it("skips opted-out recipients of marketing messages at send time", async () => {
     due([delivery()]);
-    m.registration.findFirst.mockResolvedValue({ ticketId: 1, marketingOptOut: true, user: { name: "Ada", email: "a@b" } });
+    reg({ marketingOptOut: true, email: "a@b" });
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).not.toHaveBeenCalled();
     expect(m.communicationDelivery.update.mock.calls[0][0].data.status).toBe("SKIPPED");
@@ -106,7 +114,7 @@ describe("processDeliveries", () => {
   it("sends transactional messages despite marketing opt-out", async () => {
     m.communicationCampaign.findUniqueOrThrow.mockResolvedValue({ ...campaign, category: "TRANSACTIONAL" });
     due([delivery()]);
-    m.registration.findFirst.mockResolvedValue({ ticketId: 1, marketingOptOut: true, user: { name: "Ada", email: "a@b" } });
+    reg({ marketingOptOut: true, email: "a@b" });
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).toHaveBeenCalledWith("a@b", "Hi Ada", "<html/>", expect.objectContaining({ headers: undefined }));
   });
@@ -126,7 +134,7 @@ describe("processDeliveries", () => {
   it("delivers in-app notifications", async () => {
     due([delivery({ channel: "IN_APP" })]);
     await processDeliveries("https://ventry.test");
-    expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9", { telegram: false });
+    expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9", { channels: ["IN_APP"] });
     expect(mockedSendMail).not.toHaveBeenCalled();
   });
 
@@ -203,5 +211,34 @@ describe("throughput and estimates", () => {
     const { stats, open } = await campaignStats(["c1"]);
     expect(stats.c1).toMatchObject({ PENDING: 3, SENT: 3 });
     expect(open.c1).toEqual({ EMAIL: 3 });
+  });
+});
+
+describe("recipient settings", () => {
+  const data = () => m.communicationDelivery.update.mock.calls[0][0].data;
+
+  it("skips a channel the recipient disabled", async () => {
+    reg({ prefs: { notifyEmail: false } });
+    due([delivery()]);
+    await processDeliveries("https://ventry.test");
+    expect(mockedSendMail).not.toHaveBeenCalled();
+    expect(data()).toMatchObject({ status: "SKIPPED", lastError: "Channel disabled by recipient" });
+  });
+
+  it("stops optional messages for a muted event", async () => {
+    reg({ muted: true });
+    due([delivery()]);
+    await processDeliveries("https://ventry.test");
+    expect(data()).toMatchObject({ status: "SKIPPED", lastError: "Recipient opted out or muted the event" });
+  });
+
+  it("delivers an operational email-only message in-app when the event is muted", async () => {
+    m.communicationCampaign.findUniqueOrThrow.mockResolvedValue({ ...campaign, category: "TRANSACTIONAL", channels: ["EMAIL"] });
+    reg({ muted: true });
+    due([delivery()]);
+    await processDeliveries("https://ventry.test");
+    expect(mockedSendMail).not.toHaveBeenCalled();
+    expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9", { channels: ["IN_APP"] });
+    expect(data()).toMatchObject({ status: "SENT", providerMessageId: "in-app fallback" });
   });
 });

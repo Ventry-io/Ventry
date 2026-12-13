@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
+import { allowsEventEmail } from "@/lib/notification-preferences";
 import SupportTicketCreatedMail from "@/components/emails/SupportTicketCreatedMail";
 import SupportTicketStatusMail from "@/components/emails/SupportTicketStatusMail";
 import type { Prisma } from "@/generated/prisma";
@@ -198,8 +199,8 @@ export async function POST(
       console.error("Failed to send support ticket notification to admins:", mailError);
     }
 
-    // Send receipt to attendee.
-    try {
+    // Send receipt to attendee, unless they disabled email or muted the event.
+    if (await allowsEventEmail(session.user.id, eventId)) try {
       const userEmailHtml = await renderComponentToHTML(SupportTicketStatusMail, {
         userName: registration.user.name || "Attendee",
         eventName: registration.event.name,

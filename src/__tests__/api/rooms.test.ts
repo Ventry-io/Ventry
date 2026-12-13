@@ -25,6 +25,11 @@ const p = vi.hoisted(() => {
   return client as Record<string, Record<string, ReturnType<typeof vi.fn>>> & { $queryRaw: ReturnType<typeof vi.fn> };
 });
 const session = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/notification-preferences", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notification-preferences")>()),
+  allowsEventEmail: vi.fn(async () => true),
+  eventChannels: vi.fn(async () => ["IN_APP"]),
+}));
 vi.mock("@/lib/prisma/prisma", () => ({ prisma: p }));
 vi.mock("@/app/api/auth/auth", () => ({ auth: { api: { getSession: session } } }));
 vi.mock("next/headers", () => ({ headers: vi.fn().mockResolvedValue(new Headers()) }));

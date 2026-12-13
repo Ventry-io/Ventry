@@ -258,6 +258,8 @@ export async function inviteRoommate(userId: string, eventId: number, username: 
     ];
     const mail: RoomInvitationMailData = {
       to: inviteeUser.email,
+      userId: inviteeUser.id,
+      eventId: event.id,
       inviterName,
       eventName: event.name,
       roomTypeName: roomType.name,

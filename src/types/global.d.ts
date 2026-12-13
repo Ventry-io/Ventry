@@ -34,6 +34,7 @@ declare namespace NodeJS {
         TELEGRAM_WEBHOOK_SECRET?: string;
         TELEGRAM_POLLING?: string;
         COMMUNICATIONS_CRON_SECRET?: string;
+        COMMUNICATIONS_DISPATCH_INTERVAL_MS?: string;
         COMMUNICATION_SEND_DELAY_MS?: string;
     }
 }

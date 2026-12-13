@@ -3,8 +3,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import { runDispatcher } from "@/lib/communications/dispatcher";
 
 /**
- * Outbox worker for organizer messages. Call it from an external scheduler (cron, systemd timer,
- * k8s CronJob) about once a minute with `Authorization: Bearer $COMMUNICATIONS_CRON_SECRET`.
+ * Manual/external trigger for the outbox worker. The server already runs it every minute
+ * (src/instrumentation.ts); use this when that is disabled via COMMUNICATIONS_DISPATCH_INTERVAL_MS=0.
+ * Requires `Authorization: Bearer $COMMUNICATIONS_CRON_SECRET`.
  */
 export async function POST(req: NextRequest) {
   const secret = process.env.COMMUNICATIONS_CRON_SECRET;

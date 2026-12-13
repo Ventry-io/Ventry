@@ -28,6 +28,7 @@ const BASE_USER = {
   addressCountry: null,
   profilePictures: [],
   accounts: [],
+  hasPassword: false,
   bio: "Original bio",
   dateOfBirth: null,
   pronouns: "she/her",

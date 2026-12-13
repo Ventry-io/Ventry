@@ -2,7 +2,9 @@
  * If no admin is found, this route will be enabled (most likely due to setup)
  */
 
+import { randomUUID } from "node:crypto";
 import prisma from "@/lib/prisma/prisma";
+import { hashPassword } from "@/lib/bcrypt";
 import { verifyTurnstile } from "@/lib/auth/turnstile";
 import { registerSchema, type registerType } from "@/types/schemas/auth";
 import { type NextRequest, NextResponse } from "next/server";
@@ -38,10 +40,11 @@ export async function POST(req: NextRequest) {
 
     const { email, password, name } = result.data;
 
-    // Create admin user with credential account
-    // Prisma auto-generates: id (cuid), accountId (cuid), userId (from relation), createdAt, updatedAt
+    // Better Auth only finds a credential account whose accountId equals the user id (sign-in, reset).
+    const id = randomUUID();
     await prisma.user.create({
         data: {
+            id,
             email,
             name,
             isAdmin: true,
@@ -49,7 +52,8 @@ export async function POST(req: NextRequest) {
             accounts: {
                 create: {
                     providerId: "credential",
-                    password: password
+                    accountId: id,
+                    password: await hashPassword(password)
                 }
             },
         }

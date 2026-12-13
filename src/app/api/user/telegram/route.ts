@@ -63,6 +63,12 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE() {
   const id = await userId();
   if (!id) return unauthorized();
+  // Disconnecting also removes Telegram sign-in. Same rule as the unlink-account hook in auth.ts: never take away a
+  // user's only way in, which for Telegram sign-ups without a password is exactly this.
+  const accounts = await prisma.account.findMany({ where: { userId: id }, select: { providerId: true, password: true } });
+  if (accounts.some(account => account.providerId === "telegram") && !accounts.some(account => account.providerId === "credential" && account.password)) {
+    return NextResponse.json({ error: "Set an email password before disconnecting Telegram, otherwise you can no longer sign in." }, { status: 409 });
+  }
   await prisma.$transaction([
     prisma.telegramChat.deleteMany({ where: { userId: id, type: "PRIVATE" } }),
     prisma.telegramAccount.deleteMany({ where: { userId: id } }),

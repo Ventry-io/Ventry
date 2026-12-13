@@ -109,8 +109,9 @@ interface User {
     id: string;
     accountId: string;
     providerId: string;
-    password?: string | null;
   }>;
+  hasPassword: boolean;
+  telegramAccount?: { username: string | null } | null;
   bio?: string | null;
   dateOfBirth?: Date | null;
   pronouns?: string | null;
@@ -1047,7 +1048,8 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
                 <Box>
                   <LinkedAccounts
                     accounts={user.accounts}
-                    hasPassword={!!user.accounts.find(a => a.providerId === 'credential')?.password}
+                    telegramUsername={user.telegramAccount?.username ?? null}
+                    hasPassword={user.hasPassword}
                   />
                 </Box>
               </Stack>

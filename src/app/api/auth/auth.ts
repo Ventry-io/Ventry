@@ -13,7 +13,8 @@ import { renderComponentToHTML } from "@/lib/helpers/html";
 import WelcomeMail from "@/components/emails/WelcomeMail";
 import EmailVerificationMail from "@/components/emails/EmailVerificationMail";
 import { getTrustedOrigins } from "@/lib/security/origins";
-import { TELEGRAM_PROVIDER_ID, telegramLoginPlugins } from "@/lib/auth/telegram-login";
+import { TELEGRAM_PROVIDER_ID, onTelegramAccountCreated, provesPlaceholderReplacement, telegramLoginPlugins } from "@/lib/auth/telegram-login";
+import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "@/lib/auth/oauth-proxy";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
 import { signUpAdditionalFieldsSchema } from "@/types/schemas/signup";
@@ -114,7 +115,23 @@ export const auth = betterAuth({
         }),
     },
     databaseHooks: {
+        account: {
+            create: {
+                after: async (account) => {
+                    if (account.providerId === TELEGRAM_PROVIDER_ID) await onTelegramAccountCreated(account);
+                },
+            },
+        },
         user: {
+            update: {
+                // Telegram sign-ups replace their placeholder via change-email; the clicked link proves the new
+                // address, but Better Auth keeps emailVerified=false. Scoped tightly, see provesPlaceholderReplacement.
+                before: async (data, ctx) => {
+                    if (ctx?.path === "/verify-email" && data.emailVerified === false && provesPlaceholderReplacement(data, ctx.query?.token)) {
+                        return { data: { ...data, emailVerified: true } };
+                    }
+                },
+            },
             create: {
                 // Fires for every new user (email/password AND OAuth) right
                 // before the DB insert - the one place a username can be set
@@ -229,6 +246,8 @@ export const auth = betterAuth({
         autoSignInAfterVerification: true,
 
         sendVerificationEmail: async ({ user, url }) => {
+            // Telegram sign-ups start without a mailbox; they verify the real one via change-email in onboarding.
+            if (isPlaceholderEmail(user.email)) return;
             const verificationUrl = new URL(url);
             const callbackURL = verificationUrl.searchParams.get("callbackURL");
             if (!callbackURL || callbackURL === "/") {

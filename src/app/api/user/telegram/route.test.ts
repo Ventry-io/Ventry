@@ -7,7 +7,7 @@ const m = vi.hoisted(() => ({
   chat: { deleteMany: vi.fn(), findMany: vi.fn() },
   bots: { count: vi.fn() },
   account: { updateMany: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
-  authAccount: { deleteMany: vi.fn() },
+  authAccount: { deleteMany: vi.fn(), findMany: vi.fn() },
 }));
 vi.mock("@/lib/auth/session", () => ({ getSession: m.session }));
 vi.mock("@/lib/prisma/prisma", () => ({
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.session.mockResolvedValue({ user: { id: "u1" } });
   m.token.mockResolvedValue("code123");
+  m.authAccount.findMany.mockResolvedValue([{ providerId: "credential", password: "hash" }, { providerId: "telegram", password: null }]);
 });
 
 describe("/api/user/telegram", () => {
@@ -79,6 +80,13 @@ describe("/api/user/telegram", () => {
     expect((await PATCH(req("PATCH", { showOnProfile: true }))).status).toBe(200);
     expect(m.account.updateMany).toHaveBeenCalledWith({ where: { userId: "u1" }, data: { showOnProfile: true } });
     expect((await PATCH(req("PATCH", { showOnProfile: "yes" }))).status).toBe(400);
+  });
+
+  it("refuses to disconnect Telegram when it is the only way to sign in", async () => {
+    m.authAccount.findMany.mockResolvedValue([{ providerId: "telegram", password: null }]);
+    expect((await DELETE()).status).toBe(409);
+    expect(m.account.deleteMany).not.toHaveBeenCalled();
+    expect(m.authAccount.deleteMany).not.toHaveBeenCalled();
   });
 
   it("disconnects the account and its private chats", async () => {

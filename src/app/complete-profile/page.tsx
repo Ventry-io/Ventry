@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
 import PageLoadingState from "@/components/common/PageLoadingState";
 import CompleteProfileWizard from "@/components/auth/CompleteProfileWizard";
+import AddEmailStep from "@/components/auth/AddEmailStep";
+import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 import { getCallbackPath } from "@/lib/auth/callback";
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { prisma } from "@/lib/prisma/prisma";
@@ -37,16 +39,20 @@ async function CompleteProfilePageContent({
     redirect(`/login?callbackUrl=${encodeURIComponent(completionUrl)}`);
   }
 
-  if (checkInOnly && hasCheckInIdentity(session.user)) {
+  // Telegram sign-ups must add a real, verified email before anything else.
+  const needsEmail = isPlaceholderEmail(session.user.email);
+  const returnTo = `/complete-profile?${new URLSearchParams({ ...(params.intent ? { intent: params.intent } : {}), callbackUrl })}`;
+
+  if (!needsEmail && checkInOnly && hasCheckInIdentity(session.user)) {
     redirect(callbackUrl);
   }
-  if (organizerOnly && session.user.isAdmin) redirect(callbackUrl);
+  if (!needsEmail && organizerOnly && session.user.isAdmin) redirect(callbackUrl);
 
   const personal = await prisma.user.findUnique({
     where: { id: session.user.id },
     select: { legalName: true, addressLine1: true, addressLine2: true, addressCity: true, addressState: true, addressPostalCode: true, addressCountry: true },
   });
-  if (billingOnly && personal && hasCheckInIdentity(personal) && hasBillingAddress(personal)) redirect(callbackUrl);
+  if (!needsEmail && billingOnly && personal && hasCheckInIdentity(personal) && hasBillingAddress(personal)) redirect(callbackUrl);
   const defaultPersonal = Object.fromEntries(Object.entries(personal ?? {}).map(([key, value]) => [key, value ?? ""]));
 
   return (
@@ -65,7 +71,7 @@ async function CompleteProfilePageContent({
             {billingOnly ? "Ready to book" : checkInOnly ? "Ready for check-in" : organizerOnly ? "Start organizing" : "Make yourself at home"}
           </Typography>
 
-          <CompleteProfileWizard
+          {needsEmail ? <AddEmailStep returnTo={returnTo} /> : <CompleteProfileWizard
             callbackUrl={callbackUrl}
             defaultLegalName={session.user.oauthLegalNameSuggestion ?? undefined}
             defaultUsername={session.user.username ?? undefined}
@@ -74,7 +80,7 @@ async function CompleteProfilePageContent({
             billingOnly={billingOnly}
             organizerOnly={organizerOnly}
             defaultPersonal={defaultPersonal}
-          />
+          />}
         </Paper>
       </Box>
     </Container>

@@ -110,9 +110,19 @@ because `sendMessage` is not idempotent. auto-retry passes chat-migration errors
 `telegram`. On when `TELEGRAM_LOGIN_CLIENT_ID` and `TELEGRAM_LOGIN_CLIENT_SECRET` are set. Setup: @BotFather
 mini app > bot > Login Widget, Allowed URLs = site origin + `<BETTER_AUTH_URL>/api/auth/callback/telegram`.
 
-- Login only, never sign-up: the ID token has no email. The user must first connect Telegram via the bot (`/start` code).
-  `getUserInfo` maps the token's `id` claim (Bot API id) to `TelegramAccount` and returns that user's email, so Better
-  Auth links the account on first use. Unconnected Telegram users land on `/login?status=telegram_login_failed`.
+- Sign-in and sign-up ("Continue with Telegram" on /login and /register). The ID token has no email:
+  - Known Telegram id (bot `/start` or earlier Telegram login): `getUserInfo` returns that user's email, so Better Auth
+    signs in or links.
+  - Unknown id: new user with placeholder `tg-<id>@telegram.invalid` (`src/lib/user/placeholder-email.ts`),
+    `emailVerified=false`. `/complete-profile` shows `AddEmailStep` before anything else, and event registration
+    redirects there. `changeEmail` mails a link to the real address; only the click swaps it in. The `user.update`
+    hook then sets `emailVerified=true` (Better Auth would keep the placeholder's `false`).
+  - `sendMail` refuses placeholder addresses; the sign-up verification mail is skipped for them.
+  - An existing Ventry user who never connected Telegram gets a second account this way. `AddEmailStep` tells them to
+    use their existing account if the address is taken (Better Auth silently sends nothing then).
+- First Telegram login (`account.create` hook) creates `TelegramAccount` and, via scope `telegram:bot_access`, a
+  `PRIVATE` `TelegramChat` for the login bot (`TELEGRAM_LOGIN_CLIENT_ID`), so updates work without `/start`. If the
+  user unticked "allow messages", the first send fails with 403 and the chat flips to `canPost=false`.
 - `Account.accountId` is the Bot API id (`accountSubject`), not the OIDC `sub`.
 - Disconnecting Telegram or switching to another Telegram account deletes the `telegram` `Account` row, so an old
   identity cannot keep signing in.

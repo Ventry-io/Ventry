@@ -22,6 +22,7 @@ import {
 import {
   GitHub,
   Google,
+  Telegram,
   Email,
   Add,
   CheckCircle,
@@ -40,9 +41,11 @@ interface LinkedAccountsProps {
     providerId: string;  // Changed from 'provider' for better-auth
   }>;
   hasPassword: boolean;
+  /** From TelegramAccount; Telegram's Account row only stores the numeric id. */
+  telegramUsername?: string | null;
 }
 
-export default function LinkedAccounts({ accounts, hasPassword }: LinkedAccountsProps) {
+export default function LinkedAccounts({ accounts, hasPassword, telegramUsername }: LinkedAccountsProps) {
   const router = useRouter();
   const [removedAccounts, setRemovedAccounts] = useState<string[]>([]);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -78,6 +81,8 @@ export default function LinkedAccounts({ accounts, hasPassword }: LinkedAccounts
         return <GitHub />;
       case "google":
         return <Google />;
+      case "telegram":
+        return <Telegram />;
       case "credential":
       case "credentials":
         return <Email />;
@@ -92,6 +97,8 @@ export default function LinkedAccounts({ accounts, hasPassword }: LinkedAccounts
         return "GitHub";
       case "google":
         return "Google";
+      case "telegram":
+        return "Telegram";
       case "credential":
       case "credentials":
         return "Email & Password";
@@ -264,6 +271,12 @@ export default function LinkedAccounts({ accounts, hasPassword }: LinkedAccounts
                   <Typography variant="caption" color="text.secondary">Provider</Typography>
                   <Typography variant="body2">{getProviderName(selectedAccount.providerId)}</Typography>
                 </Box>
+                {selectedAccount.providerId === "telegram" && telegramUsername && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">Username</Typography>
+                    <Typography variant="body2">@{telegramUsername}</Typography>
+                  </Box>
+                )}
                 <Box>
                   <Typography variant="caption" color="text.secondary">Account ID</Typography>
                   <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{selectedAccount.accountId}</Typography>

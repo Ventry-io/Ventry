@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { verifyTurnstile } from "@/lib/auth/turnstile";
 import { type NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma/prisma";
@@ -114,10 +115,11 @@ export async function POST(req: NextRequest) {
     // Hash the password before storing it
     const hashedPassword = await hashPassword(parsed.data.password);
 
-    // Create new user with credential account
-    // Prisma auto-generates accountId with cuid(2)
+    // Better Auth only finds a credential account whose accountId equals the user id (sign-in, reset).
+    const id = randomUUID();
     const newUser = await prisma.user.create({
-      data: { 
+      data: {
+        id,
         name: parsed.data.name,
         email: parsed.data.email,
         legalName: parsed.data.legalName,
@@ -131,6 +133,7 @@ export async function POST(req: NextRequest) {
         accounts: {
           create: {
             providerId: 'credential',
+            accountId: id,
             password: hashedPassword,
           }
         }
@@ -236,11 +239,11 @@ export async function PATCH(req: NextRequest) {
           data: { password: hashedPassword }
         });
       } else {
-        // Create new credential account if it doesn't exist
-        // Prisma auto-generates accountId with cuid(2)
+        // Create new credential account if it doesn't exist (accountId = user id, as Better Auth expects)
         await prisma.account.create({
           data: {
             providerId: 'credential',
+            accountId: userId,
             userId: userId,
             password: hashedPassword,
           }

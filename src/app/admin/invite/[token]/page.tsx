@@ -14,7 +14,7 @@ import {
 } from "@mui/material";
 import { Business, CheckCircle, Cancel } from "@mui/icons-material";
 
-type OrgPermission = "COMMUNITY" | "SUPPORT_TICKETS" | "EVENT_APPROVAL" | "STRIPE_FINANCES" | "HOTEL_MANAGEMENT";
+type OrgPermission = "COMMUNITY" | "SUPPORT_TICKETS" | "EVENT_APPROVAL" | "STRIPE_FINANCES" | "HOTEL_MANAGEMENT" | "COMMUNICATIONS";
 
 const PERMISSION_LABELS: Record<OrgPermission, string> = {
   COMMUNITY: "Community",
@@ -22,6 +22,7 @@ const PERMISSION_LABELS: Record<OrgPermission, string> = {
   EVENT_APPROVAL: "Event Approval",
   STRIPE_FINANCES: "Finances",
   HOTEL_MANAGEMENT: "Hotel & Rooms",
+  COMMUNICATIONS: "Communications",
 };
 
 interface InviteDetails {

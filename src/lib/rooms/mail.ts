@@ -1,9 +1,12 @@
 import RoomInvitationMail from "@/components/emails/RoomInvitationMail";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
+import { allowsEventEmail } from "@/lib/notification-preferences";
 
 export type RoomInvitationMailData = {
   to: string;
+  userId: string;
+  eventId: number;
   inviterName: string;
   eventName: string;
   roomTypeName: string;
@@ -19,6 +22,7 @@ function appBaseUrl() {
 /** Best effort: a failed mail must not undo the invitation; the in-app notification still exists. */
 export async function sendRoomInvitationMail(mail: RoomInvitationMailData) {
   try {
+    if (!(await allowsEventEmail(mail.userId, mail.eventId))) return;
     const html = await renderComponentToHTML(RoomInvitationMail, {
       inviterName: mail.inviterName,
       eventName: mail.eventName,

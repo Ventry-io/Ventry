@@ -19,7 +19,9 @@ import {
   ConfirmationNumber, 
   LocationOn,
   ExpandLess,
-  ExpandMore
+  ExpandMore,
+  NotificationsActive,
+  NotificationsOff
 } from '@mui/icons-material';
 import Link from 'next/link';
 import QRCode from 'react-qr-code';
@@ -30,6 +32,7 @@ interface Registration {
   ticketId: number;
   status: string;
   createdAt: string;
+  notificationsMuted: boolean;
   event: {
     id: number;
     name: string;
@@ -54,6 +57,23 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedRegistrationIds, setExpandedRegistrationIds] = useState<Set<string>>(() => new Set());
+  const [muteError, setMuteError] = useState<string | null>(null);
+
+  const toggleMute = async (reg: Registration) => {
+    const notificationsMuted = !reg.notificationsMuted;
+    const apply = (muted: boolean) => setRegistrations((list) => list.map((r) => (r.id === reg.id ? { ...r, notificationsMuted: muted } : r)));
+    apply(notificationsMuted); // optimistic, reverted on failure
+    setMuteError(null);
+    const res = await fetch(`/api/user/registrations/${reg.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notificationsMuted }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      apply(!notificationsMuted);
+      setMuteError(`Could not ${notificationsMuted ? 'mute' : 'unmute'} ${reg.event.name}.`);
+    }
+  };
 
   useEffect(() => {
     const fetchRegistrations = async () => {
@@ -103,6 +123,7 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
 
   return (
     <Stack spacing={3}>
+      {muteError && <Alert severity="error">{muteError}</Alert>}
       {registrations.map((reg) => {
         const isExpanded = expandedRegistrationIds.has(reg.id);
         const ticketDetailsId = `registration-ticket-${reg.id}`;
@@ -151,6 +172,19 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                       href={`/events/${reg.event.id}`}
                     >
                       Event Details
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      size="small"
+                      color={reg.notificationsMuted ? 'warning' : 'inherit'}
+                      onClick={() => toggleMute(reg)}
+                      aria-pressed={reg.notificationsMuted}
+                      startIcon={reg.notificationsMuted ? <NotificationsOff /> : <NotificationsActive />}
+                      title={reg.notificationsMuted
+                        ? 'Muted: no optional messages, important notices only in-app'
+                        : 'Mute notifications for this event'}
+                    >
+                      {reg.notificationsMuted ? 'Muted' : 'Mute'}
                     </Button>
                     <Button
                       variant="contained"

@@ -5,6 +5,7 @@ import { NotificationType, type Prisma } from "@/generated/prisma";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import RegistrationUpdateMail from "@/components/emails/RegistrationUpdateMail";
 import { sendMail } from "@/lib/mail";
+import { allowsEventEmail } from "@/lib/notification-preferences";
 import { cancelRegistrationAndReleaseCapacity, syncReleasedProductStocks } from "@/lib/events/registration-capacity";
 import { createNotification } from "@/lib/notifications";
 import { type RoomNotice, sendNotices } from "@/lib/rooms/common";
@@ -418,8 +419,8 @@ export async function PATCH(
 
         await Promise.all([syncReleasedProductStocks(registration.releasedProductIds), sendNotices(roomNotices)]);
 
-        // 3. Send notification email with diff
-        if (changes.length > 0) {
+        // 3. Send notification email with diff (unless the attendee disabled email or muted the event)
+        if (changes.length > 0 && await allowsEventEmail(registration.updatedReg.userId, registration.updatedReg.event.id)) {
             try {
                 const eventUrl = `${process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443"}/events/${registration.updatedReg.event.id}`;
                 

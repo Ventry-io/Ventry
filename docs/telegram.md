@@ -66,8 +66,14 @@ catch (error) {
 - The policy is a parameter, not derived inside the module. A per-campaign `deliveryPolicy` column can override
   the category default later.
 
-Changes needed in #139: `TELEGRAM` in `CommunicationChannel`, `UNCONFIRMED` in `CommunicationDeliveryStatus`,
-and the branch above in `deliver()`. The dispatcher must not add another retry layer around Telegram calls.
+Wired in #139: `TELEGRAM` channel and `UNCONFIRMED` status (`src/lib/communications/dispatcher.ts`). The dispatcher
+adds no retry layer around Telegram calls.
+
+### Event updates
+
+`createNotification(..., type EVENT)` also sends the notice to the user's Telegram chat (fire-and-forget,
+organization bot of the linked event preferred). Campaign in-app deliveries pass `{ telegram: false }` so a
+campaign sent via both channels arrives only once on Telegram.
 
 ### Timing
 

@@ -45,6 +45,7 @@ import {
 import ProfilePictureGallery from './ProfilePictureGallery';
 import LinkedAccounts from './LinkedAccounts';
 import TelegramConnection from './TelegramConnection';
+import NotificationSettings from './NotificationSettings';
 import MyRegistrations from './MyRegistrations';
 import { normalizeCountryCode } from '@/lib/countries';
 import { DISPLAY_NAME_MAX_LENGTH } from '@/lib/user/display-name';
@@ -157,6 +158,7 @@ const PROFILE_TABS = [
   { value: 'personal', label: 'Personal information' },
   { value: 'socials', label: 'Socials' },
   { value: 'auth', label: 'Authentication' },
+  { value: 'notifications', label: 'Notifications' },
   { value: 'advanced', label: 'Advanced' },
 ];
 
@@ -1049,6 +1051,13 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
                   />
                 </Box>
               </Stack>
+            )}
+          </Box>
+          <Box role="tabpanel" id="profile-panel-notifications" aria-labelledby="profile-tab-notifications" hidden={activeTab !== 'notifications'} tabIndex={0}>
+            {activeTab === 'notifications' && (
+              <Box sx={sectionSx}>
+                <NotificationSettings />
+              </Box>
             )}
           </Box>
           <Box role="tabpanel" id="profile-panel-advanced" aria-labelledby="profile-tab-advanced" hidden={activeTab !== 'advanced'} tabIndex={0}>

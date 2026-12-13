@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
     communicationCampaign: { findMany: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
-    communicationDelivery: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), createMany: vi.fn(), count: vi.fn() },
+    communicationDelivery: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), createMany: vi.fn(), count: vi.fn(), groupBy: vi.fn() },
     registration: { findMany: vi.fn(), findFirst: vi.fn() },
   },
 }));
@@ -19,7 +19,7 @@ import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
 import { TelegramError } from "@/lib/telegram/errors";
 import { sendTelegramToUser } from "@/lib/telegram/send";
-import { claimDueCampaigns, MAX_ATTEMPTS, processDeliveries } from "./dispatcher";
+import { BATCH_SIZE, campaignStats, claimDueCampaigns, estimateDurationMs, MAX_ATTEMPTS, processDeliveries } from "./dispatcher";
 
 const m = prisma as unknown as {
   communicationCampaign: Record<string, ReturnType<typeof vi.fn>>;
@@ -40,6 +40,10 @@ const campaign = {
 const delivery = (over: object = {}) => ({
   id: "d1", status: "PENDING", lockedAt: null, attempts: 0, registrationId: "r1", userId: "u1", channel: "EMAIL", campaignId: "c1", ...over,
 });
+
+/** The dispatcher queries each channel separately; serve every job only to its channel's query. */
+const due = (jobs: Array<{ channel: string }>) =>
+  m.communicationDelivery.findMany.mockImplementation(async ({ where }: { where: { channel: string } }) => jobs.filter((job) => job.channel === where.channel));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -75,7 +79,7 @@ describe("claimDueCampaigns", () => {
 
 describe("processDeliveries", () => {
   it("sends with a stable Message-ID per job and List-Unsubscribe for marketing", async () => {
-    m.communicationDelivery.findMany.mockResolvedValue([delivery()]);
+    due([delivery()]);
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).toHaveBeenCalledWith("ada@example.com", "Hi Ada", "<html/>", expect.objectContaining({
       messageId: "<d1@ventry.test>",
@@ -85,14 +89,14 @@ describe("processDeliveries", () => {
   });
 
   it("skips a job another worker already locked", async () => {
-    m.communicationDelivery.findMany.mockResolvedValue([delivery()]);
+    due([delivery()]);
     m.communicationDelivery.updateMany.mockResolvedValue({ count: 0 });
     expect(await processDeliveries("https://ventry.test")).toBe(0);
     expect(mockedSendMail).not.toHaveBeenCalled();
   });
 
   it("skips opted-out recipients of marketing messages at send time", async () => {
-    m.communicationDelivery.findMany.mockResolvedValue([delivery()]);
+    due([delivery()]);
     m.registration.findFirst.mockResolvedValue({ ticketId: 1, marketingOptOut: true, user: { name: "Ada", email: "a@b" } });
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).not.toHaveBeenCalled();
@@ -101,7 +105,7 @@ describe("processDeliveries", () => {
 
   it("sends transactional messages despite marketing opt-out", async () => {
     m.communicationCampaign.findUniqueOrThrow.mockResolvedValue({ ...campaign, category: "TRANSACTIONAL" });
-    m.communicationDelivery.findMany.mockResolvedValue([delivery()]);
+    due([delivery()]);
     m.registration.findFirst.mockResolvedValue({ ticketId: 1, marketingOptOut: true, user: { name: "Ada", email: "a@b" } });
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).toHaveBeenCalledWith("a@b", "Hi Ada", "<html/>", expect.objectContaining({ headers: undefined }));
@@ -109,25 +113,25 @@ describe("processDeliveries", () => {
 
   it("requeues failures with backoff and fails permanently after the last attempt", async () => {
     mockedSendMail.mockResolvedValue({ success: false, error: "421 rate limited" });
-    m.communicationDelivery.findMany.mockResolvedValue([delivery({ attempts: 0 })]);
+    due([delivery({ attempts: 0 })]);
     await processDeliveries("https://ventry.test", new Date(0));
     expect(m.communicationDelivery.update.mock.calls[0][0].data).toMatchObject({ status: "PENDING", lastError: "421 rate limited", nextAttemptAt: new Date(60_000) });
 
     m.communicationDelivery.update.mockClear();
-    m.communicationDelivery.findMany.mockResolvedValue([delivery({ attempts: MAX_ATTEMPTS - 1 })]);
+    due([delivery({ attempts: MAX_ATTEMPTS - 1 })]);
     await processDeliveries("https://ventry.test");
     expect(m.communicationDelivery.update.mock.calls[0][0].data.status).toBe("FAILED");
   });
 
   it("delivers in-app notifications", async () => {
-    m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "IN_APP" })]);
+    due([delivery({ channel: "IN_APP" })]);
     await processDeliveries("https://ventry.test");
     expect(createNotification).toHaveBeenCalledWith("u1", "EVENT", "Hi Ada", "Body", "/events/9", { telegram: false });
     expect(mockedSendMail).not.toHaveBeenCalled();
   });
 
   it("marks sending campaigns as sent once no jobs are open", async () => {
-    m.communicationDelivery.findMany.mockResolvedValue([]);
+    due([]);
     m.communicationCampaign.findMany.mockResolvedValue([{ id: "c1" }]);
     m.communicationDelivery.count.mockResolvedValue(0);
     await processDeliveries("https://ventry.test");
@@ -140,7 +144,7 @@ describe("processDeliveries", () => {
 
     it("sends via the organization bot with unsubscribe link and stores the message id", async () => {
       telegram.mockResolvedValue(42);
-      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      due([delivery({ channel: "TELEGRAM" })]);
       await processDeliveries("https://ventry.test");
       expect(telegram).toHaveBeenCalledWith("u1", expect.stringMatching(/^Hi Ada\n\nBody\n\nhttps:\/\/ventry.test\/events\/9\n\nUnsubscribe: /), "org1");
       expect(status()).toMatchObject({ status: "SENT", providerMessageId: "42" });
@@ -148,21 +152,21 @@ describe("processDeliveries", () => {
 
     it("skips users without a reachable chat", async () => {
       telegram.mockResolvedValue(null);
-      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      due([delivery({ channel: "TELEGRAM" })]);
       await processDeliveries("https://ventry.test");
       expect(status()).toMatchObject({ status: "SKIPPED", lastError: "Telegram not connected" });
     });
 
     it("never resends an unclear marketing delivery", async () => {
       telegram.mockRejectedValue(new TelegramError("delivery_unknown", "sendMessage", "timeout"));
-      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      due([delivery({ channel: "TELEGRAM" })]);
       await processDeliveries("https://ventry.test");
       expect(status().status).toBe("UNCONFIRMED");
     });
 
     it("retries rate limits after Telegram's retry_after and fails unreachable chats", async () => {
       telegram.mockRejectedValueOnce(new TelegramError("rate_limited", "sendMessage", "429", 429, 30));
-      m.communicationDelivery.findMany.mockResolvedValue([delivery({ channel: "TELEGRAM" })]);
+      due([delivery({ channel: "TELEGRAM" })]);
       await processDeliveries("https://ventry.test", new Date(0));
       expect(status()).toMatchObject({ status: "PENDING", nextAttemptAt: new Date(30_000) });
 
@@ -171,5 +175,33 @@ describe("processDeliveries", () => {
       await processDeliveries("https://ventry.test");
       expect(status().status).toBe("FAILED");
     });
+  });
+});
+
+describe("throughput and estimates", () => {
+  it("gives each channel its own quota so email never holds back telegram or in-app", async () => {
+    due([delivery({ id: "e", channel: "EMAIL" }), delivery({ id: "t", channel: "TELEGRAM" }), delivery({ id: "i", channel: "IN_APP" })]);
+    await processDeliveries("https://ventry.test");
+    const takes = Object.fromEntries(m.communicationDelivery.findMany.mock.calls.map(([q]) => [q.where.channel, q.take]));
+    expect(takes).toEqual(BATCH_SIZE);
+    expect(m.communicationDelivery.updateMany.mock.calls.map(([q]) => q.where.id).slice(0, 3)).toEqual(["i", "t", "e"]);
+  });
+
+  it("estimates one quota per dispatcher run", () => {
+    expect(estimateDurationMs(0, "EMAIL", 60_000)).toBe(0);
+    expect(estimateDurationMs(120, "EMAIL", 60_000)).toBe(3 * 60_000);
+    expect(estimateDurationMs(120, "TELEGRAM", 60_000)).toBe(60_000);
+    expect(estimateDurationMs(120, "EMAIL", 0)).toBe(3 * 60_000); // external cron: assume once a minute
+  });
+
+  it("reports open jobs per channel next to the totals", async () => {
+    m.communicationDelivery.groupBy.mockResolvedValue([
+      { campaignId: "c1", channel: "EMAIL", status: "PENDING", _count: { _all: 3 } },
+      { campaignId: "c1", channel: "TELEGRAM", status: "SENT", _count: { _all: 2 } },
+      { campaignId: "c1", channel: "EMAIL", status: "SENT", _count: { _all: 1 } },
+    ]);
+    const { stats, open } = await campaignStats(["c1"]);
+    expect(stats.c1).toMatchObject({ PENDING: 3, SENT: 3 });
+    expect(open.c1).toEqual({ EMAIL: 3 });
   });
 });

@@ -1,6 +1,4 @@
-import { runDispatcher } from "./dispatcher";
-
-const DEFAULT_INTERVAL_MS = 60_000;
+import { dispatchIntervalMs, runDispatcher } from "./dispatcher";
 
 /**
  * Runs the outbox dispatcher inside the server process. Claims and job locks are compare-and-set,
@@ -8,8 +6,8 @@ const DEFAULT_INTERVAL_MS = 60_000;
  * (e.g. a dev machine pointed at a shared database) and trigger POST /api/communications/dispatch instead.
  */
 export function startDispatchScheduler(env: NodeJS.ProcessEnv = process.env) {
-  const intervalMs = Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
-  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null;
+  const intervalMs = dispatchIntervalMs(env);
+  if (intervalMs <= 0) return null;
 
   let running = false;
   const tick = async () => {

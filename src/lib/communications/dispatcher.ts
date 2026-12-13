@@ -11,7 +11,30 @@ import { type AudienceCategory, audienceFilterSchema, buildAudienceWhere } from 
 import { renderTemplate } from "./template";
 import { unsubscribeUrl } from "./unsubscribe";
 
-export const BATCH_SIZE = 50;
+export type Channel = "EMAIL" | "IN_APP" | "TELEGRAM";
+export const CHANNELS: Channel[] = ["IN_APP", "TELEGRAM", "EMAIL"];
+/**
+ * Deliveries per channel and dispatcher run. Channels have separate quotas so a slow SMTP queue never
+ * holds back Telegram or in-app messages.
+ * ponytail: fixed per-channel throughput; make it configurable when an SMTP provider allows more.
+ */
+export const BATCH_SIZE: Record<Channel, number> = { EMAIL: 50, TELEGRAM: 200, IN_APP: 500 };
+const DEFAULT_INTERVAL_MS = 60_000;
+
+/** Pause between dispatcher runs; 0 disables the in-process scheduler (external cron instead). */
+export const dispatchIntervalMs = (env: NodeJS.ProcessEnv = process.env) => {
+  const ms = Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
+  return Number.isFinite(ms) ? ms : DEFAULT_INTERVAL_MS;
+};
+
+/**
+ * Rough time until `jobs` deliveries of one channel are processed: one quota per run. Ignores retries
+ * and other campaigns sharing the queue. An external cron is assumed to run about once a minute.
+ */
+export function estimateDurationMs(jobs: number, channel: Channel, intervalMs = dispatchIntervalMs()) {
+  return Math.ceil(jobs / BATCH_SIZE[channel]) * (intervalMs > 0 ? intervalMs : DEFAULT_INTERVAL_MS);
+}
+
 export const MAX_ATTEMPTS = 4;
 /** Pause between sends inside a batch to stay under SMTP provider rate limits. */
 export const SEND_DELAY_MS = Number(process.env.COMMUNICATION_SEND_DELAY_MS ?? 200);
@@ -102,18 +125,25 @@ async function deliver(
 
 /** Process one batch of due deliveries across all sending campaigns. Safe to run concurrently. */
 export async function processDeliveries(baseUrl: string, now = new Date()) {
-  const due = await prisma.communicationDelivery.findMany({
-    where: {
-      campaign: { status: "SENDING" },
-      OR: [
-        { status: "PENDING", nextAttemptAt: { lte: now } },
-        { status: "SENDING", lockedAt: { lt: new Date(now.getTime() - STALE_LOCK_MS) } },
-      ],
-    },
-    orderBy: { nextAttemptAt: "asc" },
-    take: BATCH_SIZE,
-    select: { id: true, status: true, lockedAt: true, attempts: true, registrationId: true, userId: true, channel: true, campaignId: true },
-  });
+  const batches = await Promise.all(
+    CHANNELS.map((channel) =>
+      prisma.communicationDelivery.findMany({
+        where: {
+          channel,
+          campaign: { status: "SENDING" },
+          OR: [
+            { status: "PENDING", nextAttemptAt: { lte: now } },
+            { status: "SENDING", lockedAt: { lt: new Date(now.getTime() - STALE_LOCK_MS) } },
+          ],
+        },
+        orderBy: { nextAttemptAt: "asc" },
+        take: BATCH_SIZE[channel],
+        select: { id: true, status: true, lockedAt: true, attempts: true, registrationId: true, userId: true, channel: true, campaignId: true },
+      }),
+    ),
+  );
+  // Fast channels first, so throttled email never delays them.
+  const due = batches.flat();
 
   const campaigns = new Map<string, Campaign>();
   let processed = 0;
@@ -182,14 +212,20 @@ export async function runDispatcher(baseUrl: string) {
 
 export async function campaignStats(campaignIds: string[]) {
   const rows = await prisma.communicationDelivery.groupBy({
-    by: ["campaignId", "status"],
+    by: ["campaignId", "channel", "status"],
     where: { campaignId: { in: campaignIds } },
     _count: { _all: true },
   });
   const stats: Record<string, Record<string, number>> = {};
+  /** Deliveries still waiting or in flight, per campaign and channel. */
+  const open: Record<string, Partial<Record<Channel, number>>> = {};
   for (const row of rows) {
     stats[row.campaignId] ??= { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0, UNCONFIRMED: 0 };
-    stats[row.campaignId][row.status] = row._count._all;
+    stats[row.campaignId][row.status] += row._count._all;
+    if (row.status === "PENDING" || row.status === "SENDING") {
+      open[row.campaignId] ??= {};
+      open[row.campaignId][row.channel] = (open[row.campaignId][row.channel] ?? 0) + row._count._all;
+    }
   }
-  return stats;
+  return { stats, open };
 }

@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { buildAudienceWhere } from "@/lib/communications/audience";
-import { campaignStats } from "@/lib/communications/dispatcher";
+import { campaignStats, type Channel, estimateDurationMs } from "@/lib/communications/dispatcher";
 import { authorizeCommunications } from "@/lib/communications/http";
 import { campaignSchema } from "@/lib/communications/schemas";
 import { prisma } from "@/lib/prisma/prisma";
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    const [stats, users] = await Promise.all([
+    const [{ stats, open }, users] = await Promise.all([
       campaignStats(campaigns.map((c) => c.id)),
       prisma.user.findMany({
         where: { id: { in: [...new Set(campaigns.map((c) => c.createdByUserId))] } },
@@ -29,6 +29,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ...c,
         createdBy: names.get(c.createdByUserId) ?? "Former admin",
         stats: stats[c.id] ?? { PENDING: 0, SENDING: 0, SENT: 0, FAILED: 0, SKIPPED: 0, UNCONFIRMED: 0 },
+        // Remaining ms per channel: the whole audience while scheduled, open jobs while sending.
+        remaining:
+          c.status === "SCHEDULED" || c.status === "SENDING"
+            ? Object.fromEntries(
+                (c.channels as Channel[]).map((channel) => [
+                  channel,
+                  estimateDurationMs(c.status === "SCHEDULED" ? c.confirmedAudienceSize : (open[c.id]?.[channel] ?? 0), channel),
+                ]),
+              )
+            : null,
       })),
     });
   } catch (error) {

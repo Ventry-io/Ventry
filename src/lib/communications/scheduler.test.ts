@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./dispatcher", () => ({ runDispatcher: vi.fn() }));
+vi.mock("./dispatcher", () => ({
+  runDispatcher: vi.fn(),
+  dispatchIntervalMs: (env: NodeJS.ProcessEnv) => Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? 60_000),
+}));
 
 import { runDispatcher } from "./dispatcher";
 import { startDispatchScheduler } from "./scheduler";

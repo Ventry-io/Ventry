@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { buildAudienceWhere, maskRecipient } from "@/lib/communications/audience";
+import { CHANNELS, estimateDurationMs } from "@/lib/communications/dispatcher";
 import { authorizeCommunications } from "@/lib/communications/http";
 import { previewSchema } from "@/lib/communications/schemas";
 import { renderTemplate, validateTemplate } from "@/lib/communications/template";
@@ -33,6 +34,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({
       count,
       sample: recipients,
+      /** Estimated ms until every recipient got the message, per channel, once dispatch starts. */
+      estimates: Object.fromEntries(CHANNELS.map((channel) => [channel, estimateDurationMs(count, channel)])),
       errors: [...validateTemplate(subject), ...validateTemplate(body)],
       rendered: { subject: renderTemplate(subject, values), body: renderTemplate(body, values) },
     });

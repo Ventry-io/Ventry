@@ -39,8 +39,30 @@ type Campaign = {
   createdBy: string;
   confirmedAudienceSize: number;
   stats: Stats;
+  /** Estimated ms left per channel while scheduled or sending, else null. */
+  remaining: Partial<Record<Channel, number>> | null;
 };
-type Preview = { count: number; sample: Array<{ name: string; ticketId: number }>; errors: string[]; rendered: { subject: string; body: string } };
+type Channel = "EMAIL" | "IN_APP" | "TELEGRAM";
+type Preview = {
+  count: number;
+  sample: Array<{ name: string; ticketId: number }>;
+  errors: string[];
+  rendered: { subject: string; body: string };
+  estimates: Record<Channel, number>;
+};
+
+const CHANNEL_LABEL: Record<Channel, string> = { EMAIL: "Email", IN_APP: "In-app", TELEGRAM: "Telegram" };
+const HISTORY_REFRESH_MS = 30_000;
+
+function formatDuration(ms: number) {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes < 1) return "done";
+  if (minutes < 60) return `~${minutes} min`;
+  return `~${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+const durations = (channels: Channel[], ms: Partial<Record<Channel, number>>) =>
+  channels.map((channel) => `${CHANNEL_LABEL[channel]} ${formatDuration(ms[channel] ?? 0)}`).join(" · ");
 
 const STATUSES = ["CONFIRMED", "APPROVED", "PENDING", "WAITLISTED", "CANCELLED"] as const;
 const STATUS_COLOR = { SCHEDULED: "info", SENDING: "warning", SENT: "success", CANCELLED: "default" } as const;
@@ -100,6 +122,14 @@ export default function CommunicationCenter({
   useEffect(() => {
     loadHistory().catch((e: Error) => setMessage({ severity: "error", text: e.message }));
   }, [loadHistory]);
+
+  // Keep progress and remaining time current while something is queued or sending.
+  const active = campaigns.some((c) => c.status === "SCHEDULED" || c.status === "SENDING");
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => loadHistory().catch(() => {}), HISTORY_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [active, loadHistory]);
 
   const run = async (action: () => Promise<string | undefined>) => {
     setBusy(true);
@@ -265,6 +295,11 @@ export default function CommunicationCenter({
             {preview && (
               <Paper variant="outlined" sx={{ p: 2, bgcolor: "action.hover" }}>
                 <Typography fontWeight={600}>{preview.count} recipient{preview.count === 1 ? "" : "s"}</Typography>
+                {channels.length > 0 && preview.count > 0 && (
+                  <Typography variant="body2" color="text.secondary">
+                    Estimated delivery time once sending starts: {durations(channels as Channel[], preview.estimates)}
+                  </Typography>
+                )}
                 {preview.sample.length > 0 && (
                   <Typography variant="body2" color="text.secondary">
                     e.g. {preview.sample.map((r) => `${r.name} (#${r.ticketId})`).join(", ")}
@@ -303,7 +338,15 @@ export default function CommunicationCenter({
                   <TableRow key={c.id}>
                     <TableCell>{c.subject}</TableCell>
                     <TableCell>{c.category === "MARKETING" ? "Optional" : "Operational"} · {c.channels.join(", ").toLowerCase()}</TableCell>
-                    <TableCell><Chip size="small" label={c.status.toLowerCase()} color={STATUS_COLOR[c.status]} /></TableCell>
+                    <TableCell>
+                      <Chip size="small" label={c.status.toLowerCase()} color={STATUS_COLOR[c.status]} />
+                      {c.remaining && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                          {c.status === "SCHEDULED" ? "Takes " : "Left: "}
+                          {durations(c.channels as Channel[], c.remaining)}
+                        </Typography>
+                      )}
+                    </TableCell>
                     <TableCell>{c.createdBy}</TableCell>
                     <TableCell>{new Date(c.scheduledAt).toLocaleString()}</TableCell>
                     <TableCell align="right">{c.confirmedAudienceSize}</TableCell>

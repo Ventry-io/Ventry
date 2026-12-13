@@ -66,6 +66,12 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
     body: "Your social account has been linked successfully. You can now sign in with it.",
   },
   // ?status=link_failed
+  // ?status=telegram_login_failed (errorCallbackURL of the Telegram button)
+  telegram_login_failed: {
+    severity: "error",
+    title: "Telegram sign-in failed",
+    body: "Sign in another way, connect Telegram under Profile → Socials, then use Telegram next time.",
+  },
   link_failed: {
     severity: "error",
     title: "Account linking failed",
@@ -73,7 +79,7 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
   },
 };
 
-export default function LoginPageClient() {
+export default function LoginPageClient({ telegramLogin = false }: { telegramLogin?: boolean }) {
   const [captchaToken, setCaptchaToken] = React.useState("");
   const [captchaAttempt, setCaptchaAttempt] = React.useState(0);
   const resetCaptcha = () => { setCaptchaToken(""); setCaptchaAttempt(value => value + 1); };
@@ -136,10 +142,12 @@ export default function LoginPageClient() {
 
   const newUserCallbackURL = `/complete-profile?callbackUrl=${encodeURIComponent(callbackUrl)}`;
 
-  const handleSocialSignIn = async (provider: "google" | "github") => {
+  const handleSocialSignIn = async (provider: "google" | "github" | "telegram") => {
     setLinkingError("");
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL: callbackUrl, newUserCallbackURL }, { headers: captchaHeaders });
+      // Telegram never signs up (no email in its ID token); its failures land on the login page instead of /api/auth/error.
+      const errorCallbackURL = provider === "telegram" ? "/login?status=telegram_login_failed" : undefined;
+      const result = await authClient.signIn.social({ provider, callbackURL: callbackUrl, newUserCallbackURL, errorCallbackURL }, { headers: captchaHeaders });
       if (result.error) setLinkingError(result.error.message || "Sign-in failed. Please retry.");
     } catch {
       setLinkingError("Connection interrupted. Please try again.");
@@ -320,6 +328,14 @@ export default function LoginPageClient() {
               </Button>
               <LastUsedIndicator loginMethod="github" />
             </LoginMethodBox>
+            {telegramLogin && (
+              <LoginMethodBox>
+                <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
+                  Sign in with Telegram
+                </Button>
+                <LastUsedIndicator loginMethod="telegram" />
+              </LoginMethodBox>
+            )}
           </Stack>
           <Typography variant="caption" color="text.secondary" align="center">
             A Passkey lets you sign in without a password. If you don&apos;t have one yet, create it.

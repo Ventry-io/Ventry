@@ -17,8 +17,19 @@ const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, { status
 export async function GET() {
   const id = await userId();
   if (!id) return unauthorized();
+  const official = officialBot();
   const account = await prisma.telegramAccount.findUnique({ where: { userId: id }, select: { username: true, firstName: true, showOnProfile: true } });
-  return NextResponse.json({ botUsername: officialBot()?.username ?? null, account });
+  return NextResponse.json({ botUsername: official?.username ?? null, account, needsReconnect: Boolean(account) && !(await hasLiveChat(id, official?.telegramId)) });
+}
+
+/**
+ * False once every private chat of the user belongs to a bot that is gone, i.e. the official bot was replaced
+ * (new token for a different bot). Messages only go out through current bots, so the user must /start again.
+ */
+async function hasLiveChat(userId: string, officialId: bigint | undefined) {
+  const botIds = (await prisma.telegramChat.findMany({ where: { userId, type: "PRIVATE" }, select: { botId: true } })).map(chat => chat.botId);
+  if (officialId !== undefined && botIds.includes(officialId)) return true;
+  return botIds.length > 0 && (await prisma.telegramBot.count({ where: { telegramId: { in: botIds } } })) > 0;
 }
 
 // POST /api/user/telegram - creates a one-time /start deep link for the official bot or an organization's bot.
@@ -55,6 +66,8 @@ export async function DELETE() {
   await prisma.$transaction([
     prisma.telegramChat.deleteMany({ where: { userId: id, type: "PRIVATE" } }),
     prisma.telegramAccount.deleteMany({ where: { userId: id } }),
+    // The Telegram login identity goes with the connection.
+    prisma.account.deleteMany({ where: { userId: id, providerId: "telegram" } }),
   ]);
   return NextResponse.json({ ok: true });
 }

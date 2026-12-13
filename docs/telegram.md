@@ -104,13 +104,17 @@ because `sendMessage` is not idempotent. auto-retry passes chat-migration errors
 - Local dev: `TELEGRAM_POLLING=true` long-polls the official bot (only while no webhook is set).
 - Group to supergroup upgrades (`migrate_to_chat_id` / `migrate_from_chat_id`) update the stored chat.
 
-## Telegram Login (separate, not implemented)
+## Telegram Login
 
-Telegram's OIDC flow (`oauth.telegram.org`) would go through Better Auth's `genericOAuth` plugin.
-Keep identities apart:
+`src/lib/auth/telegram-login.ts`: Telegram OIDC (`oauth.telegram.org`) via Better Auth `genericOAuth`, provider id
+`telegram`. On when `TELEGRAM_LOGIN_CLIENT_ID` and `TELEGRAM_LOGIN_CLIENT_SECRET` are set. Setup: @BotFather
+mini app > bot > Login Widget, Allowed URLs = site origin + `<BETTER_AUTH_URL>/api/auth/callback/telegram`.
 
-- `TelegramAccount.telegramId` is the **Bot API user id** (`from.id`). It is what bots message.
-- An OIDC login is stored as a Better Auth `Account` with the OIDC **`sub`** as `accountId`. Do not assume
-  `sub` equals the Bot API id. Link to `TelegramAccount` through the ID token's `id` claim.
-- The ID token has no email. Sign-up via Telegram therefore needs an email onboarding step before the account
-  is complete. Nothing in the bot integration assumes Telegram users already have a Ventry email.
+- Login only, never sign-up: the ID token has no email. The user must first connect Telegram via the bot (`/start` code).
+  `getUserInfo` maps the token's `id` claim (Bot API id) to `TelegramAccount` and returns that user's email, so Better
+  Auth links the account on first use. Unconnected Telegram users land on `/login?status=telegram_login_failed`.
+- `Account.accountId` is the Bot API id (`accountSubject`), not the OIDC `sub`.
+- Disconnecting Telegram or switching to another Telegram account deletes the `telegram` `Account` row, so an old
+  identity cannot keep signing in.
+- ID tokens are verified against Telegram's JWKS with nonce binding (`requireIdTokenVerification`). Client-submitted
+  ID tokens (`signIn.social({ idToken })`) are rejected in the auth `before` hook; only the redirect flow is allowed.

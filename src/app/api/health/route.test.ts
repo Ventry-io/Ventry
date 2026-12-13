@@ -12,6 +12,7 @@ const checks = vi.hoisted(() => ({
   giphy: vi.fn(),
   supabase: vi.fn(),
   mail: vi.fn(),
+  telegram: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma/prisma", () => ({ prisma: { $queryRaw: checks.prisma } }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/pg-isready", () => ({ checkPostgresReady: checks.postgres }));
 vi.mock("@/lib/redis", () => ({ pingRedis: checks.redis }));
 vi.mock("@/lib/stripe", () => ({ stripe: { accounts: { retrieve: checks.stripe } } }));
 vi.mock("@/lib/mail", () => ({ mailTransport: { verify: checks.mail } }));
+vi.mock("@/lib/telegram/client", () => ({ telegram: { getMe: checks.telegram } }));
 vi.mock("@/lib/auth/session", () => ({ getSession }));
 vi.mock("next/server", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/server")>(),
@@ -44,6 +46,9 @@ describe("GET /api/health", () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_key");
     vi.stubEnv("SUPABASE_URL", "https://supabase.test");
     vi.stubEnv("SMTP_HOST", "smtp.test");
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", `12345:${"a".repeat(35)}`);
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "VentryTestBot");
+    vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "secret");
     vi.stubEnv("GIPHY_CACHE_TTL_MS", "300000");
     vi.stubGlobal("ventryHealthSignals", undefined);
     vi.stubEnv("CACHE_TTL_MS", "60000");
@@ -52,6 +57,7 @@ describe("GET /api/health", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     Object.values(checks).forEach((check) => check.mockReset().mockResolvedValue(true));
     checks.supabase.mockResolvedValue({ error: null });
+    checks.telegram.mockResolvedValue({ id: 12345, username: "ventrytestbot" });
     getSession.mockReset().mockResolvedValue({ user: { id: "user-1" } });
     giphySearch.mockReset().mockResolvedValue({ data: [{ id: "gif-1" }] });
     ({ GET } = await import("./route"));
@@ -96,6 +102,7 @@ describe("GET /api/health", () => {
       giphy: healthy(0),
       supabase: healthy(0),
       mail: healthy(0),
+      telegram: healthy(0),
     });
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -119,6 +126,27 @@ describe("GET /api/health", () => {
     }
     expect(JSON.stringify(body)).not.toContain("Sensitive provider details");
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("flags a Telegram token whose bot does not match TELEGRAM_BOT_USERNAME", async () => {
+    checks.telegram.mockResolvedValue({ id: 12345, username: "SomeOtherBot" });
+    const body = await (await GET()).json();
+    expect(body.status).toBe("degraded");
+    expect(body.fuses.telegram).toMatchObject({ success: false, status: "unavailable", code: "TELEGRAM_USERNAME_MISMATCH" });
+  });
+
+  it("maps Telegram errors to their kind without leaking details", async () => {
+    const { TelegramError } = await import("@/lib/telegram/errors");
+    checks.telegram.mockRejectedValue(new TelegramError("invalid_credentials", "getMe", "Unauthorized", 401));
+    const body = await (await GET()).json();
+    expect(body.fuses.telegram).toMatchObject({ success: false, code: "TELEGRAM_INVALID_CREDENTIALS" });
+    expect(JSON.stringify(body)).not.toContain("Unauthorized");
+  });
+
+  it("reports Telegram as disabled without a bot token", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "");
+    expect((await (await GET()).json()).fuses.telegram).toMatchObject({ status: "disabled", code: "NOT_CONFIGURED" });
+    expect(checks.telegram).not.toHaveBeenCalled();
   });
 
   it("reports a missing banner bucket even when the profile bucket is healthy", async () => {

@@ -4,16 +4,18 @@ import { NextRequest } from "next/server";
 
 const m = vi.hoisted(() => ({
   session: vi.fn(), botFor: vi.fn(), token: vi.fn(),
-  chat: { deleteMany: vi.fn() },
+  chat: { deleteMany: vi.fn(), findMany: vi.fn() },
+  bots: { count: vi.fn() },
   account: { updateMany: vi.fn(), deleteMany: vi.fn(), findUnique: vi.fn() },
+  authAccount: { deleteMany: vi.fn() },
 }));
 vi.mock("@/lib/auth/session", () => ({ getSession: m.session }));
 vi.mock("@/lib/prisma/prisma", () => ({
-  prisma: { telegramChat: m.chat, telegramAccount: m.account, $transaction: (ops: unknown[]) => Promise.all(ops) },
+  prisma: { telegramChat: m.chat, telegramAccount: m.account, account: m.authAccount, telegramBot: m.bots, $transaction: (ops: unknown[]) => Promise.all(ops) },
 }));
-vi.mock("@/lib/telegram/bots", () => ({ botForOrganization: m.botFor, officialBot: () => ({ username: "VentryBot" }) }));
+vi.mock("@/lib/telegram/bots", () => ({ botForOrganization: m.botFor, officialBot: () => ({ username: "VentryBot", telegramId: 42n }) }));
 vi.mock("@/lib/telegram/link", () => ({ createLinkToken: m.token, LINK_TTL_MS: 600_000 }));
-import { DELETE, PATCH, POST } from "./route";
+import { DELETE, GET, PATCH, POST } from "./route";
 
 const req = (method: string, body?: unknown) =>
   new NextRequest(`https://local.dev/api/user/telegram`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -25,6 +27,35 @@ beforeEach(() => {
 });
 
 describe("/api/user/telegram", () => {
+  describe("GET needsReconnect", () => {
+    beforeEach(() => m.account.findUnique.mockResolvedValue({ username: "fox", firstName: "Fox", showOnProfile: false }));
+    const needsReconnect = async () => (await (await GET()).json()).needsReconnect;
+
+    it("is false with a chat on the current official bot", async () => {
+      m.chat.findMany.mockResolvedValue([{ botId: 42n }]);
+      expect(await needsReconnect()).toBe(false);
+    });
+
+    it("is false with a chat on an existing organization bot only", async () => {
+      m.chat.findMany.mockResolvedValue([{ botId: 77n }]);
+      m.bots.count.mockResolvedValue(1);
+      expect(await needsReconnect()).toBe(false);
+      expect(m.bots.count).toHaveBeenCalledWith({ where: { telegramId: { in: [77n] } } });
+    });
+
+    it("is true when all chats belong to a replaced bot", async () => {
+      m.chat.findMany.mockResolvedValue([{ botId: 1n }]);
+      m.bots.count.mockResolvedValue(0);
+      expect(await needsReconnect()).toBe(true);
+    });
+
+    it("is false when Telegram is not connected", async () => {
+      m.account.findUnique.mockResolvedValue(null);
+      expect(await needsReconnect()).toBe(false);
+      expect(m.chat.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   it("requires a session", async () => {
     m.session.mockResolvedValue(null);
     expect((await POST(req("POST", {}))).status).toBe(401);
@@ -54,5 +85,6 @@ describe("/api/user/telegram", () => {
     expect((await DELETE()).status).toBe(200);
     expect(m.chat.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1", type: "PRIVATE" } });
     expect(m.account.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(m.authAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1", providerId: "telegram" } });
   });
 });

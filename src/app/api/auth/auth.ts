@@ -13,6 +13,7 @@ import { renderComponentToHTML } from "@/lib/helpers/html";
 import WelcomeMail from "@/components/emails/WelcomeMail";
 import EmailVerificationMail from "@/components/emails/EmailVerificationMail";
 import { getTrustedOrigins } from "@/lib/security/origins";
+import { TELEGRAM_PROVIDER_ID, telegramLoginPlugins } from "@/lib/auth/telegram-login";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "@/lib/auth/oauth-proxy";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
 import { signUpAdditionalFieldsSchema } from "@/types/schemas/signup";
@@ -53,6 +54,7 @@ export const auth = betterAuth({
         }),
         // Staging callback host and approved PR previews only; see docs/pr-previews.md.
         ...oauthProxyPlugins(oauthProxyConfig),
+        ...telegramLoginPlugins(),
     ],
     session: {},
     hooks: {
@@ -64,6 +66,10 @@ export const auth = betterAuth({
                 if (!await verifyTurnstile(ctx.headers)) {
                     throw new APIError("FORBIDDEN", { message: "Security check failed or expired. Please retry." });
                 }
+            }
+            // Telegram login only via redirect: a client-submitted ID token could be replayed without our nonce.
+            if (ctx.path === "/sign-in/social" && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
+                throw new APIError("BAD_REQUEST", { message: "Use the Telegram sign-in button." });
             }
             if (ctx.path === "/unlink-account") {
                 const session = await getSessionFromCtx(ctx);

@@ -8,6 +8,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma/prisma";
 import { Suspense } from "react";
 import PageLoadingState from "@/components/common/PageLoadingState";
+import { telegramLoginEnabled } from "@/lib/auth/telegram-login";
 
 export default function LoginPage({
   searchParams
@@ -76,7 +77,7 @@ async function LoginPageContent({
             Login
           </Typography>
           
-          <LoginPageClient />
+          <LoginPageClient telegramLogin={telegramLoginEnabled()} />
         </Paper>
       </Box>
     </Container>

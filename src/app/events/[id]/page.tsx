@@ -116,7 +116,7 @@ async function EventDetailPageContent({
       payments: {
         orderBy: { createdAt: 'desc' }
       },
-      registrationItems: { select: { product: { select: { type: true } } } }
+      registrationItems: { select: { priceAtBookingCents: true, product: { select: { type: true } } } }
     }
   }) : null;
 

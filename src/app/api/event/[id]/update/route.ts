@@ -425,6 +425,8 @@ export async function PATCH(
                 data: {
                     status: nextStatus as "PENDING" | "APPROVED" | "CONFIRMED" | "CANCELLED" | "WAITLISTED",
                     expiresAt: nextExpiresAt,
+                    // After a completed payment fees are not recalculated (stayFeeCents is 0 above): keep what was owed.
+                    ...(!hasCompletedPayment && { stayFeeCents }),
                     preferences: {
                         ...(preservePaidCorePreferences ? existingPreferences : preferences),
                         needsHotel: nextNeedsHotel,

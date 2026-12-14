@@ -45,6 +45,7 @@ export async function GET(
             expiresAt: true,
             checkedInAt: true,
             checkInCount: true,
+            stayFeeCents: true,
             user: {
               select: {
                 name: true,
@@ -53,6 +54,7 @@ export async function GET(
             },
             registrationItems: {
               select: {
+                priceAtBookingCents: true,
                 product: {
                   select: {
                     id: true,
@@ -83,7 +85,9 @@ export async function GET(
         status: registration.status,
         expiresAt: registration.expiresAt,
         checkedInAt: registration.checkedInAt,
+        stayFeeCents: registration.stayFeeCents,
         payments: registration.payments,
+        registrationItems: registration.registrationItems,
         scanOnce: event.scanOnce,
         requireApproval: event.requireApproval,
       });

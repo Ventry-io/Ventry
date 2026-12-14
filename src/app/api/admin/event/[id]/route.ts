@@ -8,6 +8,13 @@ import { eurosToCents } from "@/lib/money";
 import { adminUpdateEventSchema } from "@/types/schemas/event/admin";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
+import { StayPolicySchema } from "@/types/schemas/event/accommodation";
+
+// Stored JSON holds date strings, parsed input holds Dates: compare both through the schema and JSON.
+const sameStayPolicy = (next: unknown, stored: unknown) => {
+    const parsed = StayPolicySchema.safeParse(stored ?? {});
+    return parsed.success && isDeepStrictEqual(JSON.parse(JSON.stringify(next)), JSON.parse(JSON.stringify(parsed.data)));
+};
 
 // GET /api/admin/event/[id] - Get full event details for admin
 export async function GET(
@@ -70,17 +77,22 @@ export async function PATCH(
         // Same split as registration PATCH (rule 16): plain WRITE access may edit texts, not prices, approval or hotel.
         const current = await prisma.event.findUnique({
             where: { id },
-            select: { requireApproval: true, stayPolicy: true, products: { select: { id: true, priceCents: true, capacity: true } } },
+            select: { requireApproval: true, stayPolicy: true, products: { select: { id: true, priceCents: true, capacity: true, type: true } } },
         });
         if (!current) return NextResponse.json({ error: "Event not found" }, { status: 404 });
-        const priceChanged = validatedData.products?.some((p) => {
-            const before = current.products.find((c) => c.id === p.id);
-            return before ? before.priceCents !== eurosToCents(p.price) || before.capacity !== p.capacity : p.price > 0;
-        });
+        // Any added, removed or retyped product changes ticketing, free ones included (free = instantly CONFIRMED).
+        const sentProducts = validatedData.products;
+        const priceChanged = sentProducts && (
+            current.products.some((c) => !sentProducts.some((p) => p.id === c.id)) ||
+            sentProducts.some((p) => {
+                const before = current.products.find((c) => c.id === p.id);
+                return !before || before.priceCents !== eurosToCents(p.price) || before.capacity !== p.capacity || before.type !== p.type;
+            })
+        );
         const needed = [
             priceChanged && "STRIPE_FINANCES",
             validatedData.requireApproval !== undefined && validatedData.requireApproval !== current.requireApproval && "EVENT_APPROVAL",
-            validatedData.stayPolicy !== undefined && !isDeepStrictEqual(validatedData.stayPolicy, current.stayPolicy) && "HOTEL_MANAGEMENT",
+            validatedData.stayPolicy !== undefined && !sameStayPolicy(validatedData.stayPolicy, current.stayPolicy) && "HOTEL_MANAGEMENT",
         ].filter((permission): permission is "STRIPE_FINANCES" | "EVENT_APPROVAL" | "HOTEL_MANAGEMENT" => Boolean(permission));
         for (const permission of needed) {
             const scoped = await checkEventAdminAuth(id, req.headers, permission, true);

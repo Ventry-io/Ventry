@@ -243,7 +243,10 @@ export async function POST(
             event.endDate
         );
         const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
-        totalCents += stay.feeCents;
+        // Stay fees belong to the room: a waitlisted room adds none until it is confirmed.
+        // Stored on the registration so approval and check-in see them too (no payment row exists before approval).
+        const stayFeeCents = stay.accommodationId && confirmedProductIds.includes(stay.accommodationId) ? stay.feeCents : 0;
+        totalCents += stayFeeCents;
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);
@@ -316,6 +319,7 @@ export async function POST(
                     data: {
                         status,
                         expiresAt: nextExpiresAt,
+                        stayFeeCents,
                         preferences: {
                             ...preferences,
                             accommodationId: stay.accommodationId,
@@ -332,6 +336,7 @@ export async function POST(
                         eventId: eventId,
                         status: status,
                         expiresAt: nextExpiresAt,
+                        stayFeeCents,
                         preferences: {
                             ...preferences,
                             accommodationId: stay.accommodationId,

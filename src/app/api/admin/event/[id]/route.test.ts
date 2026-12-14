@@ -75,7 +75,7 @@ describe("App Router: /api/admin/event/[id]", () => {
         vi.clearAllMocks();
         mockedCheckEventAdminAuth.mockResolvedValue({ authorized: true });
         vi.mocked(prisma.product.findMany).mockResolvedValue([]);
-        mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: {}, products: [{ id: "p1", priceCents: 5000, capacity: 10 }] });
+        mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: {}, products: [{ id: "p1", priceCents: 5000, capacity: 10, type: "TICKET" }] });
     });
 
     describe("GET", () => {
@@ -148,6 +148,36 @@ describe("App Router: /api/admin/event/[id]", () => {
             const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { products: [{ id: "p1", price: 0, capacity: 10 }] }), { params: Promise.resolve({ id: "7" }) });
             expect(response.status).toBe(403);
             expect(mockedUpdate).not.toHaveBeenCalled();
+        });
+
+        it("403s a member without STRIPE_FINANCES who adds a free ticket or removes a product", async () => {
+            mockedCheckEventAdminAuth.mockImplementation(async (_id, _h, permission) =>
+                permission === "STRIPE_FINANCES" ? { authorized: false, error: "Insufficient organization permissions" } : { authorized: true });
+            for (const products of [
+                [{ id: "p1", price: 50, capacity: 10, type: "TICKET" }, { name: "Free", price: 0, type: "TICKET", capacity: 5 }],
+                [],
+            ]) {
+                mockedUpdateParse.mockReturnValue({ products });
+                const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { products }), { params: Promise.resolve({ id: "7" }) });
+                expect(response.status).toBe(403);
+            }
+            expect(mockedUpdate).not.toHaveBeenCalled();
+        });
+
+        it("does not ask for HOTEL_MANAGEMENT when the stay policy is sent back unchanged", async () => {
+            const hotel = (date: (iso: string) => unknown) => ({
+                version: 2, mainLocationIsAccommodation: true, allowOverflowHotels: false, samePolicyAcrossHotels: false,
+                hotels: [{ id: "h1", name: "Hotel", isPrimary: true, roomTypeProductIds: ["room"], stayPolicy: {
+                    main: { checkIn: date("2026-05-01T00:00:00.000Z"), checkOut: date("2026-05-03T00:00:00.000Z") },
+                    earlyArrival: { enabled: false, pricingMode: "AUTO" }, lateDeparture: { enabled: false, pricingMode: "AUTO" },
+                } }],
+            });
+            mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: hotel((iso) => iso), products: [] });
+            mockedUpdateParse.mockReturnValue({ description: "New", stayPolicy: hotel((iso) => new Date(iso)) });
+            mockedUpdate.mockResolvedValue({ id: 7 });
+            const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { description: "New", stayPolicy: {} }), { params: Promise.resolve({ id: "7" }) });
+            expect(response.status).toBe(200);
+            expect(mockedCheckEventAdminAuth).not.toHaveBeenCalledWith(7, expect.anything(), "HOTEL_MANAGEMENT", true);
         });
 
         it("keeps booked products when a submitted layout omits them", async () => {

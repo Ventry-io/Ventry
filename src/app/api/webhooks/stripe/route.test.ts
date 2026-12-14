@@ -104,7 +104,7 @@ describe("App Router: /api/webhooks/stripe", () => {
     expect(response.status).toBe(200);
     expect(mockedUpdatePayment).toHaveBeenCalledWith({
       where: { id: "payment-1", paymentStatus: "PENDING", amountCents: 144000, stripePaymentIntentId: "pi_current" },
-      data: { paymentStatus: "COMPLETED" },
+      data: { paymentStatus: "COMPLETED", stripePaymentIntentId: "pi_current" },
     });
     expect(mockedUpdateRegistration).toHaveBeenCalledWith({
       where: { id: "registration-1", status: { in: ["PENDING", "APPROVED", "CONFIRMED"] } },

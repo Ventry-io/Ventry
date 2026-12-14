@@ -74,6 +74,25 @@ describe("PATCH /api/admin/registrations/[id] permission scopes", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("does not ask an approver for finance or hotel rights when the form echoes unchanged values", async () => {
+    vi.mocked(prisma.registration.findUnique).mockResolvedValueOnce({
+      id: "reg-1", eventId: 6, status: "PENDING", preferences: {}, payments: [],
+      event: { products: [], requireApproval: true },
+      registrationItems: [{ productId: "ticket-a", product: { type: "TICKET" } }, { productId: "room-1", product: { type: "ACCOMMODATION" } }],
+    } as never).mockResolvedValueOnce({
+      id: "reg-1", eventId: 6, status: "WAITLISTED", preferences: { productId: "ticket-b" }, payments: [],
+      event: { products: [], requireApproval: true }, registrationItems: [],
+    } as never);
+    auth.mockImplementation(async (_eventId, permission) =>
+      !permission || permission === "EVENT_APPROVAL" ? { authorized: true } : { authorized: false, error: `${permission} required` }) as never;
+    vi.mocked(prisma.$transaction).mockRejectedValue(new Error("stop after permission checks"));
+    await patch({ status: "APPROVED", preferences: { productId: "ticket-a", accommodationId: "room-1" } });
+    await patch({ status: "APPROVED", preferences: { productId: "ticket-b" } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(auth).not.toHaveBeenCalledWith(6, "STRIPE_FINANCES", expect.anything(), true);
+    expect(auth).not.toHaveBeenCalledWith(6, "HOTEL_MANAGEMENT", expect.anything(), true);
+  });
+
   it("rejects unknown statuses", async () => {
     expect((await patch({ status: "VIP" })).status).toBe(400);
   });

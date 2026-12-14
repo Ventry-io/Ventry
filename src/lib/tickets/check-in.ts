@@ -1,7 +1,8 @@
 import type { Payment, Registration, RegistrationStatus } from "@/generated/prisma";
 
-export type CheckInEligibilityInput = Pick<Registration, "status" | "expiresAt" | "checkedInAt"> & {
+export type CheckInEligibilityInput = Pick<Registration, "status" | "expiresAt" | "checkedInAt" | "stayFeeCents"> & {
   payments: Array<Pick<Payment, "paymentStatus">>;
+  registrationItems: Array<{ priceAtBookingCents: number }>;
   scanOnce: boolean;
   requireApproval: boolean;
 };
@@ -33,8 +34,13 @@ export function getCheckInEligibility(input: CheckInEligibilityInput): CheckInEl
     case "PENDING": {
       if (input.status === "PENDING" && input.requireApproval) return no("Registration is awaiting approval");
       if (input.expiresAt && input.expiresAt < new Date()) return no("Registration is expired");
-      // Free registration (nothing was ever charged): valid once approved or when no approval is needed.
-      if (input.payments.length === 0) return { eligible: true, reason: null };
+      // Free registration (nothing booked has a price, no stay fees): valid once approved or when no approval is needed.
+      // No payment row alone is not enough: paid bookings get theirs only at approval.
+      if (input.payments.length === 0) {
+        return input.stayFeeCents === 0 && input.registrationItems.every(item => item.priceAtBookingCents === 0)
+          ? { eligible: true, reason: null }
+          : no("Payment is not complete");
+      }
       return input.payments.some(payment => payment.paymentStatus === "COMPLETED")
         ? { eligible: true, reason: null }
         : no("Payment is not complete");

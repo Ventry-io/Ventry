@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe, calculatePlatformFeeAmount } from "@/lib/stripe";
 import { shouldApplyPlatformFeeForEvent } from "@/lib/billing/platformFee";
+import { confirmPaymentFromIntent } from "@/lib/payments/confirm";
 
 export async function POST(req: NextRequest) {
   try {
@@ -49,8 +50,27 @@ export async function POST(req: NextRequest) {
     }
 
     // One live intent per payment: cancel the previous one so a stale, cheaper intent cannot be paid (#180).
-    if (payment.stripePaymentIntentId) {
-      await stripe.paymentIntents.cancel(payment.stripePaymentIntentId).catch(() => undefined);
+    // An intent that already took (or is taking) money must stay stored, or its webhook no longer matches.
+    // Payments opened before ids were stored have none: find their intents by metadata (ids are cuids, safe to quote).
+    const previousIntentId = payment.stripePaymentIntentId;
+    const previousIntents = previousIntentId
+      ? [await stripe.paymentIntents.retrieve(previousIntentId)]
+      : (await stripe.paymentIntents.search({ query: `metadata['paymentId']:'${payment.id}'`, limit: 100 })).data;
+    for (const previous of previousIntents) {
+      if (previous.status === "succeeded") {
+        await confirmPaymentFromIntent(previous);
+        return NextResponse.json({ error: "Payment already completed" }, { status: 409 });
+      }
+      if (previous.status === "processing" || previous.status === "requires_capture") {
+        return NextResponse.json({ error: "Payment is still processing" }, { status: 409 });
+      }
+    }
+    for (const previous of previousIntents) {
+      if (previous.status === "canceled") continue;
+      await stripe.paymentIntents.cancel(previous.id).catch(async (error) => {
+        // A parallel request may have cancelled it first; anything else (e.g. it just succeeded) must stop here.
+        if ((await stripe.paymentIntents.retrieve(previous.id)).status !== "canceled") throw error;
+      });
     }
 
     const eventOwnerStripeId = payment.registration.event.owner?.stripeConnectId;
@@ -82,7 +102,15 @@ export async function POST(req: NextRequest) {
       }),
     });
 
-    await prisma.payment.update({ where: { id: payment.id }, data: { stripePaymentIntentId: paymentIntent.id } });
+    // Conditional store: a parallel call that already replaced the intent wins, and ours is never shown.
+    const stored = await prisma.payment.updateMany({
+      where: { id: payment.id, paymentStatus: "PENDING", stripePaymentIntentId: previousIntentId },
+      data: { stripePaymentIntentId: paymentIntent.id },
+    });
+    if (stored.count !== 1) {
+      await stripe.paymentIntents.cancel(paymentIntent.id).catch(() => undefined);
+      return NextResponse.json({ error: "Payment changed, please retry" }, { status: 409 });
+    }
 
     return NextResponse.json({ 
       clientSecret: paymentIntent.client_secret 

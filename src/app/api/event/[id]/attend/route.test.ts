@@ -35,6 +35,8 @@ vi.mock("@/lib/events/accommodation", () => ({
 }));
 
 import { POST } from "./route";
+import { findHotelByRoomProductId, resolveStayFeeCents } from "@/lib/events/accommodation";
+import { decrementProductStock } from "@/lib/redis";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 import {
@@ -199,5 +201,29 @@ describe("POST /api/event/[id]/attend", () => {
     });
     expect(mockedQueryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining("setval"));
     expect(mockedTransaction).toHaveBeenCalledTimes(2);
+  });
+  it("charges no stay fee for a room that is only waitlisted", async () => {
+    const base = eventFixture();
+    mockedFindEvent.mockResolvedValue({
+      ...base,
+      products: [
+        { ...base.products[0], priceCents: 1000 },
+        { ...base.products[0], id: "room", name: "Room", type: "ACCOMMODATION", capacity: 1, allowWaitlist: true, priceCents: 8000 },
+      ],
+    });
+    vi.mocked(decrementProductStock).mockImplementation(async (id: string) => id !== "room");
+    vi.mocked(findHotelByRoomProductId).mockReturnValue({ stayPolicy: { earlyArrival: { enabled: true }, lateDeparture: { enabled: false } } } as never);
+    vi.mocked(resolveStayFeeCents).mockReturnValue(8000);
+    const tx = transactionMock(vi.fn().mockResolvedValue({ id: "reg-1", status: "PENDING" }));
+    mockedTransaction.mockImplementationOnce(async (callback: (t: typeof tx) => unknown) => callback(tx));
+
+    const response = await POST(
+      attendRequest({ productIds: ["ticket-basic", "room"], preferences: { earlyArrival: true } }),
+      { params: Promise.resolve({ id: "7" }) },
+    );
+
+    expect(response.status).toBe(201);
+    expect(tx.payment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amountCents: 1000 }) }));
+    expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stayFeeCents: 0 }) }));
   });
 });

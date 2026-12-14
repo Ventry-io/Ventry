@@ -169,6 +169,7 @@ async function processOperation(
       },
       registrationItems: {
         select: {
+          priceAtBookingCents: true,
           product: {
             select: {
               id: true,
@@ -213,6 +214,7 @@ async function processOperation(
       expiresAt: registration.expiresAt,
       checkedInAt: registration.checkedInAt,
       payments: registration.payments,
+      registrationItems: registration.registrationItems,
       scanOnce,
       requireApproval,
     });

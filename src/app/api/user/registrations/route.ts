@@ -37,16 +37,17 @@ export async function GET(req: NextRequest) {
                         currency: true,
                         paymentStatus: true
                     }
-                }
+                },
+                registrationItems: { select: { priceAtBookingCents: true } }
             },
             orderBy: { createdAt: 'desc' }
         });
 
         return NextResponse.json({
-            registrations: registrations.map(({ event: { requireApproval, ...event }, ...registration }) => ({
+            registrations: registrations.map(({ event: { requireApproval, ...event }, registrationItems, ...registration }) => ({
                 ...registration,
                 event,
-                qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, requireApproval }),
+                qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, registrationItems, requireApproval }),
             })),
         }, { status: 200 });
     } catch (error) {

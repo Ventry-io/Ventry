@@ -53,6 +53,7 @@ export async function GET(
             },
             registrationItems: {
               select: {
+                priceAtBookingCents: true,
                 product: {
                   select: {
                     id: true,
@@ -84,6 +85,7 @@ export async function GET(
         expiresAt: registration.expiresAt,
         checkedInAt: registration.checkedInAt,
         payments: registration.payments,
+        registrationItems: registration.registrationItems,
         scanOnce: event.scanOnce,
         requireApproval: event.requireApproval,
       });

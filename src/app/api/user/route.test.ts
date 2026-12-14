@@ -25,15 +25,6 @@ vi.mock("@/lib/auth/session", () => ({
   getSession: vi.fn(),
 }));
 
-vi.mock("@/lib/bcrypt", () => ({
-  hashPassword: vi.fn().mockResolvedValue("hashed-password"),
-}));
-
-const mockedCheckPasswordStrength = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/password-strength", () => ({
-  checkPasswordStrength: mockedCheckPasswordStrength,
-}));
-
 import * as userRoute from "@/app/api/user/route";
 import { getSession } from "@/lib/auth/session";
 
@@ -47,14 +38,6 @@ function patchRequest(body: unknown, headers: Record<string, string> = { "conten
   });
 }
 
-function postRequest(body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) {
-  return new NextRequest("http://localhost/api/user", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-}
-
 function deleteRequest(url: string) {
   return new NextRequest(url, { method: "DELETE" });
 }
@@ -63,13 +46,17 @@ function getRequest(url: string) {
   return new NextRequest(url, { method: "GET" });
 }
 
-const VALID_REGISTRATION = {
-  name: "Valid Name",
-  email: "valid@example.com",
-  password: "Str0ngPassword!",
-};
-
 describe("App Router: /api/user PATCH", () => {
+  it("never changes the password (must go through better-auth change-password)", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    prismaMock.user.findUnique.mockResolvedValue({ id: "user-1" });
+    prismaMock.user.update.mockResolvedValue({ id: "user-1" });
+    await userRoute.PATCH(patchRequest({ id: "user-1", password: "password" }));
+    expect(prismaMock.account.update).not.toHaveBeenCalled();
+    expect(prismaMock.account.create).not.toHaveBeenCalled();
+    expect(prismaMock.user.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ password: expect.anything() }) }));
+  });
+
   it.each([true, false])("persists convention visibility %s", async (showConventions) => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
     prismaMock.user.findUnique.mockResolvedValue({ id: "user-1", accounts: [] });
@@ -337,148 +324,6 @@ describe("App Router: /api/user PATCH", () => {
   });
 });
 
-describe("App Router: /api/user POST", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockedCheckPasswordStrength.mockReturnValue({
-      isStrong: true,
-      feedback: { warning: "", suggestions: [] },
-      strengthText: "Strong",
-      score: 4,
-    });
-  });
-
-  it("requires JSON content", async () => {
-    const response = await userRoute.POST(
-      postRequest(VALID_REGISTRATION, { "content-type": "text/plain" }),
-    );
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "Invalid content type" });
-  });
-
-  it("rejects an invalid email", async () => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, email: "not-an-email" }),
-    );
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error.email._errors.length).toBeGreaterThan(0);
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects a name shorter than 2 characters", async () => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, name: "a" }),
-    );
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error.name._errors.length).toBeGreaterThan(0);
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects a password shorter than 8 characters", async () => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, password: "short1" }),
-    );
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error.password._errors.length).toBeGreaterThan(0);
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects an invalid addressCountry", async () => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, addressCountry: "Narnia" }),
-    );
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error.addressCountry._errors).toContain("Select a valid country");
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["legalName", "X".repeat(201)],
-    ["addressLine1", "X".repeat(201)],
-    ["addressCity", "X".repeat(121)],
-    ["addressPostalCode", "X".repeat(41)],
-  ])("rejects an overlong %s", async (field, value) => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, [field]: value }),
-    );
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error[field]._errors.length).toBeGreaterThan(0);
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects unknown fields due to strict schema", async () => {
-    const response = await userRoute.POST(
-      postRequest({ ...VALID_REGISTRATION, isAdmin: true }),
-    );
-
-    expect(response.status).toBe(400);
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects registration when the email is already in use", async () => {
-    prismaMock.user.findUnique.mockResolvedValue({ id: "existing-user" });
-
-    const response = await userRoute.POST(postRequest(VALID_REGISTRATION));
-
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({ error: "Email is already in use" });
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects a weak password even when the schema is otherwise valid", async () => {
-    prismaMock.user.findUnique.mockResolvedValue(null);
-    mockedCheckPasswordStrength.mockReturnValue({
-      isStrong: false,
-      feedback: { warning: "Too common", suggestions: ["Use a longer password"] },
-      strengthText: "Weak",
-      score: 1,
-    });
-
-    const response = await userRoute.POST(postRequest(VALID_REGISTRATION));
-
-    expect(response.status).toBe(400);
-    const payload = await response.json();
-    expect(payload.error).toBe("Password is too weak");
-    expect(prismaMock.user.create).not.toHaveBeenCalled();
-  });
-
-  it("creates a user when all data is valid", async () => {
-    prismaMock.user.findUnique.mockResolvedValue(null);
-    prismaMock.user.create.mockResolvedValue({
-      id: "user-1",
-      ...VALID_REGISTRATION,
-      createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-    });
-
-    const response = await userRoute.POST(postRequest(VALID_REGISTRATION));
-
-    expect(response.status).toBe(201);
-    expect(prismaMock.user.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          name: VALID_REGISTRATION.name,
-          email: VALID_REGISTRATION.email,
-        }),
-      }),
-    );
-    // Better Auth only signs in with a credential account whose accountId equals the user id.
-    const { data } = prismaMock.user.create.mock.calls[0][0];
-    expect(data.accounts.create).toMatchObject({ providerId: "credential", accountId: data.id, password: "hashed-password" });
-  });
-});
-
 describe("App Router: /api/user GET", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -560,8 +405,20 @@ describe("App Router: /api/user DELETE", () => {
     expect(prismaMock.user.delete).not.toHaveBeenCalled();
   });
 
+  it("refuses to delete with a session older than 15 minutes", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" }, session: { createdAt: new Date(Date.now() - 16 * 60_000) } });
+
+    const response = await userRoute.DELETE(
+      deleteRequest("http://localhost/api/user?userId=user-1"),
+    );
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toMatch(/Sign in again/);
+    expect(prismaMock.user.delete).not.toHaveBeenCalled();
+  });
+
   it("deletes the user's own account", async () => {
-    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" }, session: { createdAt: new Date(Date.now() - 14 * 60_000) } });
     prismaMock.user.findUnique.mockResolvedValue({ id: "user-1" });
 
     const response = await userRoute.DELETE(
@@ -573,16 +430,3 @@ describe("App Router: /api/user DELETE", () => {
   });
 });
 
-describe("Turnstile on legacy account creation", () => {
-  it("rejects direct user creation and admin bootstrap without a token", async () => {
-    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key");
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "secret-key");
-    try {
-      const response = await userRoute.POST(postRequest({}));
-      expect(response.status).toBe(403);
-      expect(prismaMock.user.create).not.toHaveBeenCalled();
-      const bootstrap = await import("@/app/api/admin/auth/register/route");
-      expect((await bootstrap.POST(postRequest({}))).status).toBe(403);
-    } finally { vi.unstubAllEnvs(); }
-  });
-});

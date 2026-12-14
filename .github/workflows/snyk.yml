@@ -57,7 +57,7 @@ jobs:
       security-events: write # Required to upload SARIF to Code Scanning
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -89,7 +89,7 @@ jobs:
       # Prevents failures when Snyk exits before generating results.
       - name: Upload npm scan results
         if: ${{ always() && hashFiles('snyk-node.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: snyk-node.sarif
           category: snyk-node
@@ -108,7 +108,7 @@ jobs:
       security-events: write # Required to upload SARIF to Code Scanning
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
@@ -139,7 +139,7 @@ jobs:
       # Upload only if the container scan produced a SARIF file.
       - name: Upload container scan results
         if: ${{ always() && hashFiles('snyk-docker.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: snyk-docker.sarif
           category: snyk-docker

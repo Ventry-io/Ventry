@@ -59,7 +59,7 @@ async function EditEventPageContent({
     products: event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct['type'],
         capacity: p.capacity,
@@ -72,7 +72,7 @@ async function EditEventPageContent({
       event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct['type'],
         capacity: p.capacity,

@@ -31,10 +31,12 @@ vi.mock("@/lib/events/registration-capacity", () => ({
 vi.mock("@/lib/events/accommodation", () => ({
   findHotelByRoomProductId: vi.fn(() => null),
   normalizeStayPolicy: vi.fn(() => null),
-  resolveStayFee: vi.fn(() => 0),
+  resolveStayFeeCents: vi.fn(() => 0),
 }));
 
 import { POST } from "./route";
+import { findHotelByRoomProductId, resolveStayFeeCents } from "@/lib/events/accommodation";
+import { decrementProductStock } from "@/lib/redis";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 import {
@@ -58,6 +60,8 @@ function attendRequest(body: unknown) {
   });
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function eventFixture() {
   return {
     id: 7,
@@ -68,8 +72,8 @@ function eventFixture() {
     requireApproval: false,
     maxRegistrations: null,
     stayPolicy: null,
-    startDate: new Date("2026-07-01T10:00:00.000Z"),
-    endDate: new Date("2026-07-03T18:00:00.000Z"),
+    startDate: new Date(Date.now() + 30 * DAY_MS),
+    endDate: new Date(Date.now() + 32 * DAY_MS),
     products: [
       {
         id: "ticket-basic",
@@ -79,7 +83,7 @@ function eventFixture() {
         capacity: null,
         allowWaitlist: false,
         soldCount: 0,
-        price: 0,
+        priceCents: 0,
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ],
@@ -134,6 +138,35 @@ describe("POST /api/event/[id]/attend", () => {
     expect(mockedTransaction).not.toHaveBeenCalled();
   });
 
+  it("refuses registration once the event has ended", async () => {
+    mockedFindEvent.mockResolvedValue({ ...eventFixture(), startDate: new Date(Date.now() - 3 * DAY_MS), endDate: new Date(Date.now() - DAY_MS) });
+    const response = await POST(attendRequest({ productIds: ["ticket-basic"] }), { params: Promise.resolve({ id: "7" }) });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "This event has already ended" });
+    expect(mockedTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([{ productIds: "ticket-basic" }, { productIds: [42] }, { productId: {} }, null])("answers 400 to the malformed body %j", async (body) => {
+    const response = await POST(attendRequest(body), { params: Promise.resolve({ id: "7" }) });
+    expect(response.status).toBe(400);
+    expect(mockedTransaction).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 to a second registration and never echoes internal errors", async () => {
+    const existing = { id: "reg-1", status: "CONFIRMED", payments: [] };
+    mockedTransaction.mockImplementationOnce(async (callback: (tx: ReturnType<typeof transactionMock>) => unknown) =>
+      callback({ ...transactionMock(vi.fn()), registration: { findUnique: vi.fn().mockResolvedValue(existing), create: vi.fn() } }),
+    );
+    const duplicate = await POST(attendRequest({ productIds: ["ticket-basic"] }), { params: Promise.resolve({ id: "7" }) });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: "Already registered for this event" });
+
+    mockedTransaction.mockRejectedValueOnce(new Error("connect ECONNREFUSED 10.0.0.5:5432"));
+    const failure = await POST(attendRequest({ productIds: ["ticket-basic"] }), { params: Promise.resolve({ id: "7" }) });
+    expect(failure.status).toBe(500);
+    expect(await failure.json()).toEqual({ error: "Internal Server Error" });
+  });
+
   it("resyncs the ticketId sequence and retries once when autoincrement is behind", async () => {
     const ticketIdError = new Prisma.PrismaClientKnownRequestError(
       'Unique constraint failed on the fields: (`"ticketId"`)',
@@ -162,11 +195,35 @@ describe("POST /api/event/[id]/attend", () => {
       message: "Registration successful",
       registrationId: "reg-1",
       awaitingApproval: false,
-      status: "PENDING",
+      status: "CONFIRMED", // free ticket, no approval: confirmed at once
       confirmedProducts: ["ticket-basic"],
       waitlistedProducts: [],
     });
     expect(mockedQueryRawUnsafe).toHaveBeenCalledWith(expect.stringContaining("setval"));
     expect(mockedTransaction).toHaveBeenCalledTimes(2);
+  });
+  it("charges no stay fee for a room that is only waitlisted", async () => {
+    const base = eventFixture();
+    mockedFindEvent.mockResolvedValue({
+      ...base,
+      products: [
+        { ...base.products[0], priceCents: 1000 },
+        { ...base.products[0], id: "room", name: "Room", type: "ACCOMMODATION", capacity: 1, allowWaitlist: true, priceCents: 8000 },
+      ],
+    });
+    vi.mocked(decrementProductStock).mockImplementation(async (id: string) => id !== "room");
+    vi.mocked(findHotelByRoomProductId).mockReturnValue({ stayPolicy: { earlyArrival: { enabled: true }, lateDeparture: { enabled: false } } } as never);
+    vi.mocked(resolveStayFeeCents).mockReturnValue(8000);
+    const tx = transactionMock(vi.fn().mockResolvedValue({ id: "reg-1", status: "PENDING" }));
+    mockedTransaction.mockImplementationOnce(async (callback: (t: typeof tx) => unknown) => callback(tx));
+
+    const response = await POST(
+      attendRequest({ productIds: ["ticket-basic", "room"], preferences: { earlyArrival: true } }),
+      { params: Promise.resolve({ id: "7" }) },
+    );
+
+    expect(response.status).toBe(201);
+    expect(tx.payment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amountCents: 1000 }) }));
+    expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stayFeeCents: 0 }) }));
   });
 });

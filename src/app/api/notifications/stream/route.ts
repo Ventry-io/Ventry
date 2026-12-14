@@ -28,14 +28,17 @@ export async function GET(req: NextRequest) {
         clearInterval(heartbeat);
         unsubscribe();
       };
-      req.signal.addEventListener("abort", () => {
+      const close = () => {
         cleanup();
         try {
           controller.close();
         } catch {
           // already closed
         }
-      });
+      };
+      // The client may have left while onNotification awaited Redis; the abort event already fired then (#172.9).
+      if (req.signal.aborted) return close();
+      req.signal.addEventListener("abort", close);
       send("retry: 5000\n: connected\n\n");
     },
     cancel() {

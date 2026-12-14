@@ -1,7 +1,8 @@
 export async function verifyTurnstile(headers?: Headers | null): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-  if (!secret && !siteKey) return true;
+  // Unconfigured = off in dev/test only; a missing env in production must not silently drop the captcha.
+  if (!secret && !siteKey) return process.env.NODE_ENV !== "production";
   const token = headers?.get("x-captcha-response");
   if (!secret || !siteKey || !token || token.length > 2048) return false;
   try {

@@ -18,6 +18,7 @@ export default function Turnstile({ onChange }: { onChange: (token: string) => v
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => { callback.current = onChange; }, [onChange]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a retry re-renders the widget
   useEffect(() => {
     const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile;
     if (!ready || !container.current || !api) return;

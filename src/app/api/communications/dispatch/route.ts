@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { runDispatcher } from "@/lib/communications/dispatcher";
 import { pruneNotifications } from "@/lib/notifications";
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const result = await runDispatcher(process.env.BETTER_AUTH_URL ?? "");
+    const result = await runDispatcher(appUrl());
     return NextResponse.json({ ...result, prunedNotifications: await pruneNotifications() });
   } catch (error) {
     console.error("Communication dispatcher failed:", error);

@@ -34,7 +34,7 @@ describe("handleUpdate /start", () => {
   it("links the Telegram account and its private chat with a valid code", async () => {
     m.consume.mockResolvedValue("user-1");
     await handleUpdate(bot, dm("/start abc_DEF-1"));
-    expect(m.consume).toHaveBeenCalledWith("abc_DEF-1");
+    expect(m.consume).toHaveBeenCalledWith("abc_DEF-1", "official");
     expect(m.account.upsert).toHaveBeenCalledWith({
       where: { userId: "user-1" },
       create: { userId: "user-1", telegramId: 1001n, username: "fox", firstName: "Fox" },
@@ -47,6 +47,20 @@ describe("handleUpdate /start", () => {
       create: expect.objectContaining({ type: "PRIVATE", userId: "user-1", canPost: true }),
     }));
     expect(lastReply()).toMatch(/now connected/);
+  });
+
+  it("only opens a chat for a code redeemed on an organization bot, whose owner could have read it", async () => {
+    m.consume.mockResolvedValue("user-1");
+    await handleUpdate({ ...bot, key: "bot-1", telegramId: 77n, organizationId: "org-1" }, dm("/start code"));
+    expect(m.consume).toHaveBeenCalledWith("code", "bot-1");
+    expect(m.account.upsert).not.toHaveBeenCalled();
+    expect(m.authAccount.deleteMany).not.toHaveBeenCalled();
+    expect(m.chat.deleteMany).not.toHaveBeenCalled();
+    expect(m.chat.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { botId_chatId: { botId: 77n, chatId: 1001n } },
+      create: expect.objectContaining({ type: "PRIVATE", userId: "user-1", canPost: true }),
+    }));
+    expect(lastReply()).toMatch(/this organizer's event updates/);
   });
 
   it("refuses a Telegram account that belongs to another user", async () => {
@@ -85,8 +99,8 @@ describe("handleUpdate /start", () => {
 });
 
 describe("handleUpdate my_chat_member", () => {
-  const member = (type: "group" | "channel" | "private", status: string, rights = {}) =>
-    ({ update_id: 2, my_chat_member: { chat: { id: -100123, type, title: "Con News" }, from, new_chat_member: { status, ...rights } } }) as unknown as Update;
+  const member = (type: "group" | "channel" | "private", status: string, rights = {}, oldStatus = "left") =>
+    ({ update_id: 2, my_chat_member: { chat: { id: -100123, type, title: "Con News" }, from, old_chat_member: { status: oldStatus }, new_chat_member: { status, ...rights } } }) as unknown as Update;
 
   it("stores a channel the bot was made admin of, owned by the linked adder", async () => {
     m.account.findUnique.mockResolvedValue({ userId: "user-1" });
@@ -96,6 +110,14 @@ describe("handleUpdate my_chat_member", () => {
       create: { botId: 42n, chatId: -100123n, type: "CHANNEL", title: "Con News", canPost: true, userId: "user-1" },
       update: { type: "CHANNEL", title: "Con News", canPost: true, userId: "user-1" },
     });
+  });
+
+  it("keeps the owner when another group admin only changes the bot's rights (#172.6)", async () => {
+    m.account.findUnique.mockResolvedValue({ userId: "user-from-other-org" });
+    await handleUpdate(bot, member("channel", "administrator", { can_post_messages: true }, "member"));
+    expect(m.chat.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      update: { type: "CHANNEL", title: "Con News", canPost: true },
+    }));
   });
 
   it("forgets groups the bot was removed from", async () => {

@@ -9,6 +9,9 @@ import { allowsEventEmail } from "@/lib/notification-preferences";
 import { cancelRegistrationAndReleaseCapacity, syncReleasedProductStocks } from "@/lib/events/registration-capacity";
 import { createNotification } from "@/lib/notifications";
 import { type RoomNotice, sendNotices } from "@/lib/rooms/common";
+import { registrationPreferencesSchema } from "@/lib/events/registration-selection";
+import { centsToEuros, MAX_PRICE_CENTS } from "@/lib/money";
+import { z } from "zod";
 
 type FinanceAction = "NONE" | "UPCHARGE_REQUIRED" | "MANUAL_REFUND_RECOMMENDED";
 
@@ -30,15 +33,6 @@ function isTicketProduct(
     product: { type: "TICKET" | "ACCOMMODATION" | "ADDON" } | undefined
 ) {
     return product?.type === "TICKET";
-}
-
-function toNumber(value: unknown) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function toMoney(value: number) {
-    return Number(value.toFixed(2));
 }
 
 function summarizeRegistrationChanges(changes: Array<{ label: string; old: string; new: string }>) {
@@ -76,12 +70,28 @@ export async function PATCH(
 
         const {
             status,
-            preferences,
+            preferences: rawPreferences,
             customFieldData,
             paymentStatus,
-            paymentAmount,
+            paymentAmountCents,
             notes: changeReason
         } = body;
+
+        // Client JSON is never stored as-is (rule 10): parse preferences, bound custom field data.
+        const parsedPreferences = rawPreferences === undefined ? undefined : adminPreferencesSchema.safeParse(rawPreferences);
+        if (parsedPreferences && !parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid preferences" }, { status: 400 });
+        }
+        const preferences = parsedPreferences?.data;
+        if (customFieldData !== undefined && (typeof customFieldData !== "object" || customFieldData === null || Array.isArray(customFieldData) || JSON.stringify(customFieldData).length > 20_000)) {
+            return NextResponse.json({ error: "Invalid custom field data" }, { status: 400 });
+        }
+        if (paymentStatus !== undefined && !["PENDING", "COMPLETED", "FAILED", "REFUNDED"].includes(paymentStatus)) {
+            return NextResponse.json({ error: "Invalid payment status" }, { status: 400 });
+        }
+        if (paymentAmountCents !== undefined && !(Number.isSafeInteger(paymentAmountCents) && paymentAmountCents >= 0 && paymentAmountCents <= MAX_PRICE_CENTS)) {
+            return NextResponse.json({ error: "Invalid payment amount" }, { status: 400 });
+        }
 
         // 1. Fetch current state for diffing
         const current = await prisma.registration.findUnique({
@@ -103,13 +113,39 @@ export async function PATCH(
         if (!writeAuth.authorized) return forbiddenResponse(writeAuth.error);
 
         if ((paymentStatus !== undefined && paymentStatus !== current.payments[0]?.paymentStatus) ||
-            (paymentAmount !== undefined && Number(paymentAmount) !== Number(current.payments[0]?.amount))) {
+            (paymentAmountCents !== undefined && paymentAmountCents !== current.payments[0]?.amountCents)) {
           const financeAuth = await checkEventAdminAuth(current.eventId, "STRIPE_FINANCES", req.headers, true);
           if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
         }
 
-        // Org-member access to approval status changes requires EVENT_APPROVAL permission
-        if (status === "APPROVED") {
+        if (status !== undefined && !["PENDING", "CONFIRMED", "CANCELLED", "APPROVED", "WAITLISTED"].includes(status)) {
+            return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+        }
+
+        // Changing the ticket rewrites the pending payment, so it is a finance change too.
+        // Same derivation as the edit form: booked item first, stored preference as fallback (waitlisted).
+        const previousPreferences = (current.preferences ?? {}) as Record<string, unknown>;
+        const currentTicketId = current.registrationItems.find(item => isTicketProduct(item.product))?.productId ?? previousPreferences.productId;
+        const ticketChange = typeof preferences?.productId === "string" && preferences.productId !== currentTicketId;
+        if (ticketChange) {
+          const financeAuth = await checkEventAdminAuth(current.eventId, "STRIPE_FINANCES", req.headers, true);
+          if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
+        }
+
+        // Hotel nights cost money and are hotel staff's call: stay changes need HOTEL_MANAGEMENT (rule 16).
+        const currentStay: Record<string, unknown> = {
+            ...previousPreferences,
+            accommodationId: current.registrationItems.find(item => item.product.type === "ACCOMMODATION")?.productId ?? previousPreferences.accommodationId,
+        };
+        const stayChange = preferences && (["needsHotel", "earlyArrival", "lateDeparture", "accommodationId"] as const)
+            .some((key) => (preferences[key] ?? null) !== (currentStay[key] ?? null));
+        if (stayChange) {
+          const hotelAuth = await checkEventAdminAuth(current.eventId, "HOTEL_MANAGEMENT", req.headers, true);
+          if (!hotelAuth.authorized) return forbiddenResponse(hotelAuth.error);
+        }
+
+        // Granting access (APPROVED, or CONFIRMED which is check-in eligible) requires EVENT_APPROVAL.
+        if ((status === "APPROVED" || status === "CONFIRMED") && status !== current.status) {
           const approvalAuth = await checkEventAdminAuth(current.eventId, "EVENT_APPROVAL", req.headers);
           if (!approvalAuth.authorized) {
             return forbiddenResponse(approvalAuth.error ?? "EVENT_APPROVAL permission required");
@@ -148,8 +184,8 @@ export async function PATCH(
         if (paymentStatus && currentPayment && paymentStatus !== currentPayment.paymentStatus) {
             changes.push({ label: "Payment Status", old: currentPayment.paymentStatus, new: paymentStatus });
         }
-        if (paymentAmount !== undefined && currentPayment && Number(paymentAmount) !== Number(currentPayment.amount)) {
-            changes.push({ label: "Total Price", old: `${currentPayment.amount}€`, new: `${paymentAmount}€` });
+        if (paymentAmountCents !== undefined && currentPayment && paymentAmountCents !== currentPayment.amountCents) {
+            changes.push({ label: "Total Price", old: `${centsToEuros(currentPayment.amountCents)}€`, new: `${centsToEuros(paymentAmountCents)}€` });
         }
 
         // Diff Custom Fields
@@ -178,23 +214,23 @@ export async function PATCH(
             const isCancellingRegistration = status === "CANCELLED" && current.status !== "CANCELLED";
             const currentTicketItem = current.registrationItems.find((item) => isTicketProduct(item.product));
             const requestedTicketId = typeof preferences?.productId === "string" ? preferences.productId : undefined;
-            const oldSelectionTotal = toMoney(current.registrationItems.reduce((sum, item) => sum + toNumber(item.priceAtBooking), 0));
+            const oldSelectionCents = current.registrationItems.reduce((sum, item) => sum + item.priceAtBookingCents, 0);
             const completedPayments = await tx.payment.findMany({
                 where: {
                     registrationId: id,
                     paymentStatus: "COMPLETED"
                 }
             });
-            const completedAmount = toMoney(completedPayments.reduce((sum, payment) => sum + toNumber(payment.amount), 0));
+            const completedCents = completedPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
 
             let financeAction: FinanceAction = "NONE";
-            let financeAmount = 0;
+            let financeCents = 0;
             let releasedProductIds: string[] = [];
 
             if (isCancellingRegistration) {
                 releasedProductIds = await cancelRegistrationAndReleaseCapacity(tx, id, roomNotices);
             } else {
-                if (requestedTicketId && requestedTicketId !== currentTicketItem?.productId) {
+                if (ticketChange && requestedTicketId) {
                     const nextTicketProduct = current.event.products.find((product) => product.id === requestedTicketId);
                     if (!nextTicketProduct || !isTicketProduct(nextTicketProduct)) {
                         throw new Error("Selected badge tier is invalid");
@@ -209,7 +245,7 @@ export async function PATCH(
                             where: { id: currentTicketItem.id },
                             data: {
                                 productId: requestedTicketId,
-                                priceAtBooking: nextTicketProduct.price
+                                priceAtBookingCents: nextTicketProduct.priceCents
                             }
                         });
 
@@ -234,7 +270,7 @@ export async function PATCH(
                             data: {
                                 registrationId: id,
                                 productId: requestedTicketId,
-                                priceAtBooking: nextTicketProduct.price
+                                priceAtBookingCents: nextTicketProduct.priceCents
                             }
                         });
 
@@ -252,8 +288,8 @@ export async function PATCH(
                     include: { product: true }
                 });
 
-                const newSelectionTotal = toMoney(refreshedItems.reduce((sum, item) => sum + toNumber(item.priceAtBooking), 0));
-                const selectionDelta = toMoney(newSelectionTotal - oldSelectionTotal);
+                const newSelectionCents = refreshedItems.reduce((sum, item) => sum + item.priceAtBookingCents, 0);
+                const selectionDelta = newSelectionCents - oldSelectionCents;
                 const pendingPayment = await tx.payment.findFirst({
                     where: {
                         registrationId: id,
@@ -261,18 +297,17 @@ export async function PATCH(
                     },
                     orderBy: { createdAt: "desc" }
                 });
-                const pendingAmount = toNumber(pendingPayment?.amount);
+                const pendingCents = pendingPayment?.amountCents ?? 0;
 
                 if (selectionDelta > 0) {
                     financeAction = "UPCHARGE_REQUIRED";
-                    financeAmount = selectionDelta;
-                    const nextPendingAmount = toMoney(pendingAmount + selectionDelta);
+                    financeCents = selectionDelta;
 
                     if (pendingPayment) {
                         await tx.payment.update({
                             where: { id: pendingPayment.id },
                             data: {
-                                amount: nextPendingAmount,
+                                amountCents: pendingCents + selectionDelta,
                                 currency: "EUR",
                                 paymentProvider: pendingPayment.paymentProvider || "STRIPE"
                             }
@@ -282,7 +317,7 @@ export async function PATCH(
                             data: {
                                 userId: current.userId,
                                 registrationId: id,
-                                amount: financeAmount,
+                                amountCents: financeCents,
                                 currency: "EUR",
                                 paymentStatus: "PENDING",
                                 paymentProvider: "STRIPE"
@@ -294,11 +329,11 @@ export async function PATCH(
                         const reduction = Math.abs(selectionDelta);
 
                         if (pendingPayment) {
-                            if (pendingAmount > reduction) {
+                            if (pendingCents > reduction) {
                                 await tx.payment.update({
                                     where: { id: pendingPayment.id },
                                     data: {
-                                        amount: toMoney(pendingAmount - reduction)
+                                        amountCents: pendingCents - reduction
                                     }
                                 });
                             } else {
@@ -306,19 +341,19 @@ export async function PATCH(
                             }
                         }
 
-                        const remainingRefund = toMoney(Math.max(0, reduction - pendingAmount));
+                        const remainingRefund = Math.max(0, reduction - pendingCents);
                         if (remainingRefund > 0) {
                             financeAction = "MANUAL_REFUND_RECOMMENDED";
-                            financeAmount = remainingRefund;
+                            financeCents = remainingRefund;
                         }
-                    } else if (pendingPayment && pendingAmount <= 0) {
+                    } else if (pendingPayment && pendingCents <= 0) {
                         await tx.payment.delete({ where: { id: pendingPayment.id } });
                     }
                 }
 
                 const approvalJustGranted = current.event.requireApproval && status === "APPROVED" && current.status !== "APPROVED";
                 if (approvalJustGranted) {
-                    const dueAfterApproval = toMoney(Math.max(0, newSelectionTotal - completedAmount));
+                    const dueAfterApproval = Math.max(0, newSelectionCents + current.stayFeeCents - completedCents);
                     const activePendingPayment = await tx.payment.findFirst({
                         where: {
                             registrationId: id,
@@ -332,7 +367,7 @@ export async function PATCH(
                             await tx.payment.update({
                                 where: { id: activePendingPayment.id },
                                 data: {
-                                    amount: dueAfterApproval,
+                                    amountCents: dueAfterApproval,
                                     currency: "EUR",
                                     paymentProvider: activePendingPayment.paymentProvider || "STRIPE"
                                 }
@@ -342,7 +377,7 @@ export async function PATCH(
                                 data: {
                                     userId: current.userId,
                                     registrationId: id,
-                                    amount: dueAfterApproval,
+                                    amountCents: dueAfterApproval,
                                     currency: "EUR",
                                     paymentStatus: "PENDING",
                                     paymentProvider: "STRIPE"
@@ -351,16 +386,16 @@ export async function PATCH(
                         }
 
                         financeAction = "UPCHARGE_REQUIRED";
-                        financeAmount = dueAfterApproval;
+                        financeCents = dueAfterApproval;
                     }
                 }
             }
 
             if (financeAction === "UPCHARGE_REQUIRED") {
-                changes.push({ label: "Finance", old: "No adjustment", new: `Additional payment required (${financeAmount}EUR)` });
+                changes.push({ label: "Finance", old: "No adjustment", new: `Additional payment required (${centsToEuros(financeCents)}EUR)` });
             }
             if (financeAction === "MANUAL_REFUND_RECOMMENDED") {
-                changes.push({ label: "Finance", old: "No adjustment", new: `Manual refund review recommended (${financeAmount}EUR)` });
+                changes.push({ label: "Finance", old: "No adjustment", new: `Manual refund review recommended (${centsToEuros(financeCents)}EUR)` });
             }
 
             const updatedReg = await tx.registration.update({
@@ -381,17 +416,18 @@ export async function PATCH(
                 }
             });
 
-            if (paymentStatus || paymentAmount !== undefined) {
-                const latestPayment = updatedReg.payments[0];
-                if (latestPayment) {
-                    await tx.payment.update({
-                        where: { id: latestPayment.id },
-                        data: {
-                            ...(paymentStatus && { paymentStatus }),
-                            ...(paymentAmount !== undefined && { amount: Number(paymentAmount) })
-                        }
-                    });
-                }
+            // The form always echoes the payment it loaded: apply only real edits, and only to that payment,
+            // never to an upcharge this transaction just created.
+            const manualStatus = paymentStatus !== undefined && paymentStatus !== currentPayment?.paymentStatus;
+            const manualAmount = paymentAmountCents !== undefined && paymentAmountCents !== currentPayment?.amountCents;
+            if (currentPayment && (manualStatus || manualAmount)) {
+                await tx.payment.updateMany({
+                    where: { id: currentPayment.id },
+                    data: {
+                        ...(manualStatus && { paymentStatus }),
+                        ...(manualAmount && { amountCents: paymentAmountCents })
+                    }
+                });
             }
 
             // Create history record
@@ -412,7 +448,7 @@ export async function PATCH(
                 releasedProductIds,
                 finance: {
                     action: financeAction,
-                    amount: toMoney(financeAmount)
+                    amountCents: financeCents
                 }
             };
         });
@@ -467,7 +503,7 @@ export async function PATCH(
         const refreshedItems = await prisma.registrationItem.findMany({
             where: { registrationId: registration.updatedReg.id }
         });
-        const totalDue = toMoney(refreshedItems.reduce((sum, item) => sum + toNumber(item.priceAtBooking), 0));
+        const totalDueCents = refreshedItems.reduce((sum, item) => sum + item.priceAtBookingCents, 0);
 
         return NextResponse.json({
             message: "Registration updated successfully",
@@ -477,7 +513,7 @@ export async function PATCH(
             },
             finance: registration.finance,
             totals: {
-                selectionTotal: totalDue
+                selectionTotalCents: totalDueCents
             }
         }, { status: 200 });
 
@@ -493,3 +529,7 @@ export async function PATCH(
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
+
+const adminPreferencesSchema = registrationPreferencesSchema.extend({
+    productIds: z.array(z.string().max(64)).max(20).optional(),
+});

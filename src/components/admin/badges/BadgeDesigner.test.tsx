@@ -30,7 +30,7 @@ it("previews conditional layers, switches background matches, and reorders desig
   expect(within(screen.getByRole("region", { name: "Badge preview" })).getByText("SPONSOR ACCESS")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Add badge to queue" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Edited design" } });
-  const current = screen.getByText("1. Current design: Edited design").parentElement!;
+  const current = screen.getByText("1. Current design: Edited design").parentElement as HTMLElement;
   fireEvent.click(within(current).getByRole("button", { name: "Move down" }));
   expect(screen.getByText("1. Default Badge")).toBeInTheDocument();
   expect(screen.getByText("2. Current design: Edited design")).toBeInTheDocument();

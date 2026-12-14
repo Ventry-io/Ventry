@@ -42,11 +42,16 @@ async function handleStart(bot: Bot, chat: Chat, from: User, code: string | unde
     return reply(bot, chat.id, "You're connected to Ventry and will receive updates here. Send /stop to pause them.");
   }
 
-  const userId = await consumeLinkToken(code);
+  const userId = await consumeLinkToken(code, bot.key);
   if (!userId) return reply(bot, chat.id, 'This link has expired or was already used. Open your Ventry profile and press "Connect Telegram" again.');
   const owner = await prisma.telegramAccount.findUnique({ where: { telegramId }, select: { userId: true } });
   if (owner && owner.userId !== userId) {
     return reply(bot, chat.id, "This Telegram account is already connected to another Ventry account. Disconnect it there first.");
+  }
+  // An organization bot's owner can read and redeem its codes, so they open a chat but never prove an identity for sign-in.
+  if (bot.organizationId) {
+    await savePrivateChat(bot, chat, userId);
+    return reply(bot, chat.id, "You'll receive this organizer's event updates here. Send /stop to pause them.");
   }
   const profile = { telegramId, username: from.username ?? null, firstName: from.first_name ?? null };
   await prisma.$transaction([
@@ -94,6 +99,7 @@ export async function handleUpdate(bot: Bot, update: Update) {
   await prisma.telegramChat.upsert({
     where: { botId_chatId: key },
     create: { ...key, ...data, userId: adder?.userId ?? null },
-    update: { ...data, ...(adder && { userId: adder.userId }) },
+    // Owner is whoever added the bot. A later rights change by another group admin must not take the chat over (#172.6).
+    update: { ...data, ...(adder && ["left", "kicked"].includes(member.old_chat_member.status) && { userId: adder.userId }) },
   });
 }

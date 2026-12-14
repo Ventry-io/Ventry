@@ -134,6 +134,21 @@ describe("GET /api/admin/registrations — event scoping", () => {
         expect(body.registrations).toHaveLength(2);
     });
 
+    it("hides payment amounts and Stripe ids from members without STRIPE_FINANCES", async () => {
+        mockedCheckAdminAuth.mockResolvedValue({ authorized: true, adminId: "admin-org" });
+        mockedAdminEventFilter.mockResolvedValue(ORG_FILTER);
+        const payment = { id: "pay-1", paymentStatus: "PENDING", createdAt: "2026-01-01", amount: 50, stripePaymentIntentId: "pi_secret" };
+        const event = (permissions: string[]) => ({ id: 7, name: "E", ownerId: "someone", organization: { ownerId: "someone", members: [{ accessLevel: "READ", permissions }] } });
+        prismaMock.registration.findMany.mockResolvedValue([
+            { id: "reg-1", user: { id: "u" }, payments: [payment], event: event([]) },
+            { id: "reg-2", user: { id: "u" }, payments: [payment], event: event(["STRIPE_FINANCES"]) },
+        ]);
+
+        const { registrations } = await (await GET(getRequest())).json();
+        expect(registrations[0].payments).toEqual([{ id: "pay-1", paymentStatus: "PENDING", createdAt: "2026-01-01" }]);
+        expect(registrations[1].payments).toEqual([payment]);
+    });
+
     it("eventId param is applied alongside event filter", async () => {
         mockedCheckAdminAuth.mockResolvedValue({ authorized: true, adminId: "admin-individual" });
         mockedAdminEventFilter.mockResolvedValue(INDIVIDUAL_FILTER);

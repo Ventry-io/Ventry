@@ -19,6 +19,7 @@ export default function BadgeConditions({ conditions, onChange, fields, attendee
   const update = (index: number, patch: Partial<BadgeCondition>) =>
     onChange(conditions.map((condition, position) => position === index ? { ...condition, ...patch } : condition));
   return <Stack spacing={1}>
+    {/* biome-ignore lint/suspicious/noArrayIndexKey: conditions have no identity besides their position */}
     {conditions.map((condition, index) => <Stack key={index} spacing={1} sx={{ borderLeft: "2px solid", borderColor: "primary.main", pl: 1 }}>
       <Autocomplete freeSolo options={fields} inputValue={condition.field}
         onInputChange={(_, field) => update(index, { field })}

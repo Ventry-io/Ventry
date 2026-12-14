@@ -1075,6 +1075,7 @@ export default function BadgeDesigner({
         <Stack spacing={2}>
           <Typography variant="h6">Badge print queue</Typography>
           <Typography variant="body2" color="text.secondary">Each attendee receives these badges in order. Current design follows your edits; added designs are snapshots. Add a design again for extra copies.</Typography>
+          {/* biome-ignore lint/suspicious/noArrayIndexKey: the queue may hold the same design twice */}
           {printQueue.map((design, index) => <Stack key={index} direction="row" spacing={1} alignItems="center">
             <Typography sx={{ flex: 1 }}>{index + 1}. {design ? design.name : `Current design: ${draft.name}`}</Typography>
             <Button size="small" disabled={index === 0} onClick={() => setPrintQueue(current => {

@@ -149,6 +149,16 @@ describe("getAdminFinanceAccess", () => {
         });
     });
 
+    it("scopes by another permission when asked (support tickets page)", async () => {
+        prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([
+            { organizationId: "org-1", permissions: ["STRIPE_FINANCES"], organization: { ownerId: "owner" } },
+            { organizationId: "org-2", permissions: ["SUPPORT_TICKETS"], organization: { ownerId: "owner" } },
+        ]);
+        expect((await getAdminFinanceAccess("member", undefined, "SUPPORT_TICKETS")).eventFilter).toEqual({
+            OR: [{ ownerId: "member" }, { organizationId: { in: ["org-2"] } }],
+        });
+    });
+
     it("allows organization owners without explicit permissions", async () => {
         prismaMock.adminOrganizationMembership.findMany.mockResolvedValue([
             { organizationId: "org-1", permissions: [], organization: { ownerId: "owner" } },

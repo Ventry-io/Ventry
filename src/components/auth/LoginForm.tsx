@@ -4,7 +4,6 @@ import type React from "react";
 import { turnstileEnabled } from "./Turnstile";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import ky from "ky";
 import {
     Box,
     Button,
@@ -17,12 +16,14 @@ import {
 import { Visibility, VisibilityOff, CheckCircle } from "@mui/icons-material";
 import AuthTemplate from "./template";
 import { green } from "@mui/material/colors";
-import type { PendingAccountLink } from "@/generated/prisma";
 import authClient from "@/lib/auth/client";
 import LastUsedIndicator from "./LastUsedIndicator";
 import { getCallbackPath } from "@/lib/auth/callback";
 
-export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {} }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void }) {
+export type LinkProvider = "google" | "github";
+
+/** linkProvider: after a successful login, link this provider (the "account already exists" flow). */
+export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
     const [formData, setFormData] = useState({
         email: "",
         password: ""
@@ -38,6 +39,14 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
 
     const router = useRouter();
 
+    // Linking needs the fresh session, so it only runs after better-auth's own (rate-limited) sign-in succeeded.
+    const linkAfterLogin = async () => {
+        if (!linkProvider) return false;
+        const { error } = await authClient.linkSocial({ provider: linkProvider, callbackURL: getCallbackPath(callbackUrl) });
+        if (error) setError(`Signed in, but linking failed: ${error.message ?? "please link it from your profile"}`);
+        return !error;
+    };
+
     const doPasskeyLogin = async () => {
         setError("");
         try {
@@ -51,8 +60,8 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                 return;
             }
 
-            // After successful passkey login, redirect
-            router.push(callbackUrl ?? "/");
+            if (await linkAfterLogin()) return;
+            router.push(getCallbackPath(callbackUrl));
         } catch (err) {
             console.error("Passkey login failed", err);
             setError("Passkey login failed");
@@ -86,34 +95,8 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
             }
 
             setSuccess(true);
+            if (await linkAfterLogin()) return;
 
-            // Wait a bit for session to be established
-            await new Promise(resolve => setTimeout(resolve, 500));
-
-            // Check for pending account links
-            try {
-                const pendingResponse = await ky.get<{pendingLinks: PendingAccountLink[]}>("/api/user/link-account/pending", {
-                    cache: 'no-store',
-                    headers: {
-                        'Cache-Control': 'no-cache'
-                    }
-                });
-                
-                if (pendingResponse.ok) {
-                    const data = await pendingResponse.json();
-                    const pendingLinks = data.pendingLinks;
-                    
-                    if (Array.isArray(pendingLinks) && pendingLinks.length > 0) {
-                        // Redirect to link-account page immediately without query params
-                        router.push("/link-account");
-                        return;
-                    }
-                }
-            } catch (fetchError) {
-                console.error("Error checking pending links:", fetchError);
-            }
-
-            // No pending links, go to home or callback URL
             router.push(getCallbackPath(callbackUrl));
 
         } catch(err: unknown) {

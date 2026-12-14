@@ -124,7 +124,7 @@ describe("badge templates", () => {
     const previousUrl = process.env.SUPABASE_URL;
     process.env.SUPABASE_URL = "https://storage.example.com";
     const source = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#ff0000" } }).png().toBuffer();
-    const fetchMock = vi.fn(async () => new Response(source));
+    const fetchMock = vi.fn(async () => new Response(source, { headers: { "content-type": "image/png" } }));
     vi.stubGlobal("fetch", fetchMock);
     try {
       const template = {
@@ -198,7 +198,8 @@ describe("badge templates", () => {
       ),
     ).toBe("ada");
 
-    expect(getBadgeElementValue({ ...DEFAULT_BADGE_TEMPLATE.elements[4], type: "qrCode" }, attendee, 7)).toBe("ventry:ticket:v1:7:42");
+    expect(getBadgeElementValue({ ...DEFAULT_BADGE_TEMPLATE.elements[4], type: "qrCode" }, attendee, 7)).toBe("ventry:ticket:v2:7:42:PREVIEW-not-a-valid-ticket");
+    expect(getBadgeElementValue({ ...DEFAULT_BADGE_TEMPLATE.elements[4], type: "qrCode" }, { ...attendee, qrToken: "abcdefghijklmnopqrstuv" }, 7)).toBe("ventry:ticket:v2:7:42:abcdefghijklmnopqrstuv");
   });
 
   it("builds initials from display names", () => {
@@ -243,7 +244,7 @@ describe("badge templates", () => {
     const html = renderPrintableBadgesHtml(DEFAULT_BADGE_TEMPLATE, [attendee], 7, "sheet");
 
     expect(html).toContain("<svg");
-    expect(html).not.toContain(">ventry:ticket:v1:7:42<");
+    expect(html).not.toContain(">ventry:ticket:v2:7:42:");
   });
 
   it("renders printable backgrounds as positioned images", async () => {

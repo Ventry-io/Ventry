@@ -18,6 +18,7 @@ import {
 import StatCard from "@/components/admin/StatCard/StatCard";
 import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth, adminEventFilter, getAdminFinanceAccess } from "@/lib/auth/admin";
+import { centsToEuros } from "@/lib/money";
 import { redirect } from "next/navigation";
 
 async function getDashboardStats(adminId: string, eventId: string, orgScope?: string) {
@@ -61,7 +62,7 @@ async function getDashboardStats(adminId: string, eventId: string, orgScope?: st
             _count: { _all: true },
         }),
         financeAccess.eventFilter ? prisma.payment.aggregate({
-            _sum: { amount: true },
+            _sum: { amountCents: true },
             where: {
                 paymentStatus: "COMPLETED",
                 registration: { event: withEventScope(financeAccess.eventFilter, eventId) },
@@ -81,7 +82,7 @@ async function getDashboardStats(adminId: string, eventId: string, orgScope?: st
         draftEvents: eventCounts.DRAFT ?? 0,
         publishedEvents: eventCounts.PUBLISHED ?? 0,
         cancelledEvents: eventCounts.CANCELLED ?? 0,
-        totalRevenue: revenue ? revenue._sum.amount ?? 0 : null,
+        totalRevenue: revenue ? centsToEuros(revenue._sum.amountCents ?? 0) : null,
         hasRestrictedFinances: financeAccess.hasRestrictedOrganizations,
     };
 }

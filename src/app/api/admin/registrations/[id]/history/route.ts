@@ -36,7 +36,8 @@ export async function GET(
             where: { registrationId: id },
             include: {
                 changedBy: {
-                    include: {
+                    select: {
+                        id: true,
                         user: {
                             select: {
                                 name: true,

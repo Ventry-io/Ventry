@@ -166,12 +166,8 @@ export async function POST(_req: NextRequest) {
 
     } catch (error) {
         console.error("Error creating stripe connect session:", error);
-        const message =
-            error instanceof Stripe.errors.StripeError
-                ? `${error.type}: ${error.message}`
-                : error instanceof Error
-                    ? error.message
-                    : "Internal Server Error";
+        // Stripe's own message helps the organizer fix their account; anything else stays in the server log.
+        const message = error instanceof Stripe.errors.StripeError ? `${error.type}: ${error.message}` : "Internal Server Error";
         return NextResponse.json({ error: message }, { status: 500 });
     }
 }

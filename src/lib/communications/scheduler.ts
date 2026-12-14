@@ -1,4 +1,5 @@
 import { CHANNELS, claimDueCampaigns, dispatchIntervalMs, processChannel } from "./dispatcher";
+import { appUrl } from "@/lib/app-url";
 import { pruneNotifications } from "@/lib/notifications";
 
 /**
@@ -10,7 +11,7 @@ import { pruneNotifications } from "@/lib/notifications";
 export function startDispatchScheduler(env: NodeJS.ProcessEnv = process.env) {
   const intervalMs = dispatchIntervalMs(env);
   if (intervalMs <= 0) return null;
-  const baseUrl = env.BETTER_AUTH_URL ?? "";
+  const baseUrl = env.BETTER_AUTH_URL || env.NEXTAUTH_URL || appUrl();
 
   const busy = new Set<string>();
   const lane = async (name: string, work: () => Promise<unknown>) => {

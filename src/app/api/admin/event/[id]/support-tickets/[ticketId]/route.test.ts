@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/notification-preferences", async (importOriginal) => ({
@@ -77,8 +77,13 @@ function patchRequest(url: string, body: unknown) {
 }
 
 describe("App Router: /api/admin/event/[id]/support-tickets/[ticketId]", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("BETTER_AUTH_URL", "https://local.dev:3443");
     mockedCheckEventAdminAuth.mockResolvedValue({
       authorized: true,
       adminId: "admin-1",

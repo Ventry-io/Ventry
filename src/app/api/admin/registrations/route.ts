@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
                             select: {
                                 id: true,
                                 name: true,
-                                price: true,
+                                priceCents: true,
                                 type: true
                             }
                         }
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
                             select: {
                                 id: true,
                                 name: true,
-                                price: true,
+                                priceCents: true,
                                 type: true
                             }
                         }
@@ -102,7 +102,10 @@ export async function GET(req: NextRequest) {
             const owner = registration.event.ownerId === authResult.adminId || registration.event.organization?.ownerId === authResult.adminId;
             const canWrite = owner || membership?.accessLevel === "WRITE";
             const { adminProfile: _adminProfile, isAdmin: _isAdmin, ...user } = registration.user;
-            return { ...registration, user, event: { id: registration.event.id, name: registration.event.name }, crewDepartment: crew?.department?.name || null, crewRole: crew?.role || null, canWrite, canApprove: canWrite && (owner || membership?.permissions.includes("EVENT_APPROVAL")), canManageFinances: canWrite && (owner || membership?.permissions.includes("STRIPE_FINANCES")) };
+            // Amounts and Stripe ids only for finance access; others still see whether it is paid.
+            const seesFinances = owner || membership?.permissions.includes("STRIPE_FINANCES");
+            const payments = seesFinances ? registration.payments : registration.payments.map(({ id, paymentStatus, createdAt }) => ({ id, paymentStatus, createdAt }));
+            return { ...registration, payments, user, event: { id: registration.event.id, name: registration.event.name }, crewDepartment: crew?.department?.name || null, crewRole: crew?.role || null, canWrite, canApprove: canWrite && (owner || membership?.permissions.includes("EVENT_APPROVAL")), canManageFinances: canWrite && (owner || membership?.permissions.includes("STRIPE_FINANCES")) };
         }) }, { status: 200 });
     } catch (error) {
         rethrowIfExpectedPrerenderInterruption(error);

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth } from "@/lib/auth/admin";
@@ -49,7 +50,8 @@ export async function GET(
     where: { organizationId: orgId },
     select: {
       id: true,
-      token: true,
+      // The token is the invite link: only the owner who can resend it gets it (#179).
+      token: org.ownerId === auth.adminId,
       invitedEmail: true,
       permissions: true,
       accessLevel: true,
@@ -157,6 +159,8 @@ export async function POST(
 
   const invitation = await prisma.adminInvitation.create({
     data: {
+      // Capability link (rule 7): 256-bit random, not the guessable cuid() default.
+      token: randomBytes(32).toString("base64url"),
       organizationId: orgId,
       invitedEmail: body.email,
       invitedAdminId: invitedUser.adminProfile.id,

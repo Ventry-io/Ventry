@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe } from "@/lib/stripe";
 import { GiphyFetch } from "@giphy/js-fetch-api";
@@ -63,7 +64,16 @@ const DEPENDENCIES: Record<string, Dependency> = {
 const checkCache = new Map<string, { result: Promise<CheckResult>; expiresAt: number }>();
 const runningChecks = new Set<string>();
 
-export async function GET() {
+/** Dependency details are recon data (#121): only with HEALTH_DETAILS_TOKEN. Deploy checks need the status code only. */
+function mayReadDetails(req: Request) {
+  const expected = process.env.HEALTH_DETAILS_TOKEN;
+  const given = req.headers.get("x-health-token");
+  if (!expected || !given) return false;
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export async function GET(req: Request) {
   await connection();
   const started = performance.now();
   const fuses = Object.fromEntries(await Promise.all(
@@ -79,6 +89,9 @@ export async function GET() {
     : names.some(failing) ? "degraded" : "ok";
 
   // Non-2xx for "degraded" too, so Docker and deploy checks never treat a partial outage as healthy.
+  const httpStatus = status === "ok" ? 200 : 500;
+  if (!mayReadDetails(req)) return Response.json({ status }, { status: httpStatus, headers: { "Cache-Control": "no-store" } });
+
   return Response.json({
     status,
     cacheTtlMs: CACHE_TTL_MS,
@@ -86,7 +99,7 @@ export async function GET() {
     durationMs: Math.round(performance.now() - started),
     fuses,
   }, {
-    status: status === "ok" ? 200 : 500,
+    status: httpStatus,
     headers: { "Cache-Control": "no-store" },
   });
 }

@@ -10,7 +10,7 @@ import { TelegramError } from "@/lib/telegram/errors";
 import { sendTelegramToUser } from "@/lib/telegram/send";
 import { type AudienceCategory, audienceFilterSchema, buildAudienceWhere } from "./audience";
 import { renderTemplate } from "./template";
-import { unsubscribeUrl } from "./unsubscribe";
+import { unsubscribeLinks } from "./unsubscribe";
 
 export { CHANNELS, type Channel };
 
@@ -60,23 +60,28 @@ export async function claimDueCampaigns(now = new Date()) {
   });
   const claimed: string[] = [];
   for (const campaign of due) {
-    const { count } = await prisma.communicationCampaign.updateMany({
-      where: { id: campaign.id, status: "SCHEDULED" },
-      data: { status: "SENDING", startedAt: now },
+    // Status flip and delivery snapshot commit together. Otherwise completeFinishedCampaigns can see a
+    // SENDING campaign with 0 deliveries in between and mark it SENT with nothing delivered (#172.1).
+    const won = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.communicationCampaign.updateMany({
+        where: { id: campaign.id, status: "SCHEDULED" },
+        data: { status: "SENDING", startedAt: now },
+      });
+      if (!count) return false;
+      const filter = audienceFilterSchema.parse(campaign.filter);
+      const recipients = await tx.registration.findMany({
+        where: buildAudienceWhere(campaign.eventId, filter, campaign.category as AudienceCategory),
+        select: { id: true, userId: true },
+      });
+      await tx.communicationDelivery.createMany({
+        data: recipients.flatMap((r) =>
+          campaign.channels.map((channel) => ({ campaignId: campaign.id, registrationId: r.id, userId: r.userId, channel })),
+        ),
+        skipDuplicates: true,
+      });
+      return true;
     });
-    if (!count) continue;
-    const filter = audienceFilterSchema.parse(campaign.filter);
-    const recipients = await prisma.registration.findMany({
-      where: buildAudienceWhere(campaign.eventId, filter, campaign.category as AudienceCategory),
-      select: { id: true, userId: true },
-    });
-    await prisma.communicationDelivery.createMany({
-      data: recipients.flatMap((r) =>
-        campaign.channels.map((channel) => ({ campaignId: campaign.id, registrationId: r.id, userId: r.userId, channel })),
-      ),
-      skipDuplicates: true,
-    });
-    claimed.push(campaign.id);
+    if (won) claimed.push(campaign.id);
   }
   return claimed;
 }
@@ -124,7 +129,8 @@ async function deliver(
     return inAppFallback ? { providerMessageId: "in-app fallback" } : {};
   }
 
-  const unsubscribe = campaign.category === "MARKETING" ? unsubscribeUrl(baseUrl, delivery.registrationId) : undefined;
+  const unsubscribeLink = campaign.category === "MARKETING" ? unsubscribeLinks(baseUrl, delivery.registrationId) : undefined;
+  const unsubscribe = unsubscribeLink?.page;
 
   if (delivery.channel === "TELEGRAM") {
     const text = [subject, body, eventUrl, unsubscribe && `Unsubscribe: ${unsubscribe}`].filter(Boolean).join("\n\n");
@@ -137,7 +143,7 @@ async function deliver(
   const result = await sendMail(registration.user.email, subject, html, {
     // Stable per job so providers that dedupe on Message-ID drop retried duplicates.
     messageId: `<${delivery.id}@${host}>`,
-    headers: unsubscribe ? { "List-Unsubscribe": `<${unsubscribe}>` } : undefined,
+    headers: unsubscribeLink ? { "List-Unsubscribe": `<${unsubscribeLink.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : undefined,
   });
   if (!result.success) throw new Error(result.error instanceof Error ? result.error.message : String(result.error ?? "Rejected"));
   return { providerMessageId: result.messageId };
@@ -174,7 +180,8 @@ export async function processChannel(baseUrl: string, channel: Channel, now = ne
     // Lock by compare-and-set on the row we read; a parallel worker loses the race and skips.
     const { count } = await prisma.communicationDelivery.updateMany({
       where: { id: delivery.id, status: delivery.status, lockedAt: delivery.lockedAt },
-      data: { status: "SENDING", lockedAt: now, attempts: { increment: 1 } },
+      // Claim time, not batch start: a long batch must not hand late deliveries to a second worker (#172.4).
+      data: { status: "SENDING", lockedAt: new Date(), attempts: { increment: 1 } },
     });
     if (!count) continue;
     processed++;

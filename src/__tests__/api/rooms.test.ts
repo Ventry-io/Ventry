@@ -14,7 +14,7 @@ const p = vi.hoisted(() => {
     waitlistEntry: model("findMany", "deleteMany"),
     roomGroup: model("create", "findUniqueOrThrow", "findFirst", "findMany", "delete"),
     roomGroupMember: model("create", "findUnique", "findMany", "delete", "updateMany", "count"),
-    roomInvitation: model("findUnique", "findFirst", "findMany", "create", "updateMany"),
+    roomInvitation: model("findUnique", "findFirst", "findMany", "create", "updateMany", "count"),
     roomAssignment: model("findMany", "upsert", "delete"),
     hotelRoom: model("findFirst", "findMany"),
     roomAuditLog: model("create"),
@@ -67,8 +67,8 @@ const stayContext = (cutoff: Date | null = null) => ({
     ],
   },
   products: [
-    { id: "double", name: "Double", price: 100, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
-    { id: "single", name: "Single", price: 80, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
+    { id: "double", name: "Double", priceCents: 10000, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
+    { id: "single", name: "Single", priceCents: 8000, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
   ],
 });
 const roomBooking = [{ productId: "double", product: { type: "ACCOMMODATION" } }];
@@ -121,6 +121,21 @@ beforeEach(() => {
 });
 
 describe("roommate invitations", () => {
+  it("stops invite/revoke loops from spamming an attendee", async () => {
+    session.mockResolvedValue({ user: { id: "alice" } });
+    p.roomGroup.create.mockResolvedValue({ id: "g1" });
+    p.roomGroup.findUniqueOrThrow.mockResolvedValueOnce(inviterGroup());
+    p.user.findUnique.mockImplementation(async ({ where }: { where: { username?: string; id?: string } }) =>
+      where.username === "bob" ? { id: "bob", email: "bob@ventry.test" } : { username: "alice" },
+    );
+    p.roomInvitation.count.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+
+    const sent = await invite(req("/api/event/1/room/invitations", { username: "bob" }), eventParams);
+    expect(sent.status).toBe(429);
+    expect(p.roomInvitation.create).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it("lets two attendees form a room group via invitation", async () => {
     session.mockResolvedValue({ user: { id: "alice" } });
     p.roomGroup.create.mockResolvedValue({ id: "g1" });
@@ -253,7 +268,7 @@ describe("roommate invitations", () => {
     expect((await unconfirmed.json()).error).toMatch(/release/);
     expect(p.roomGroupMember.create).not.toHaveBeenCalled();
 
-    p.registrationItem.findMany.mockResolvedValue([{ id: "item-room", productId: "double", priceAtBooking: 90, product: { name: "Double", capacity: 10 } }]);
+    p.registrationItem.findMany.mockResolvedValue([{ id: "item-room", productId: "double", priceAtBookingCents: 9000, product: { name: "Double", capacity: 10 } }]);
     p.registration.findUniqueOrThrow.mockResolvedValue({ preferences: { productIds: ["ticket", "double"], accommodationId: "double" } });
     const accepted = await respond(req("/x", { action: "accept", releaseOwnRoom: true }), tokenParams());
     expect(accepted.status).toBe(200);

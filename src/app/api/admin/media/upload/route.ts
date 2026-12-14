@@ -1,3 +1,4 @@
+import { uploadTooLarge } from "@/lib/helpers/body-size";
 import { type NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth, forbiddenResponse } from "@/lib/auth/admin";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest) {
         }
 
         // 2. Parse Form Data
+        if (uploadTooLarge(req.headers, MAX_BANNER_BYTES)) return bannerTooLargeResponse();
         let formData: FormData;
         try {
             formData = await req.formData();
@@ -64,12 +66,13 @@ export async function POST(req: NextRequest) {
         }
 
         const banner = mode !== "badge-photo";
-        if (banner && typeof file.size === "number" && file.size > MAX_BANNER_BYTES) {
+        // Every mode gets the same cap: badge photos used to have none.
+        if (typeof file.size === "number" && file.size > MAX_BANNER_BYTES) {
             return bannerTooLargeResponse();
         }
 
         const bytes = Buffer.from(await file.arrayBuffer());
-        if (banner && bytes.length > MAX_BANNER_BYTES) {
+        if (bytes.length > MAX_BANNER_BYTES) {
             return bannerTooLargeResponse();
         }
 

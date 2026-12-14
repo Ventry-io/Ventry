@@ -26,10 +26,13 @@ import {
 import Link from 'next/link';
 import QRCode from 'react-qr-code';
 import { formatTicketQrPayload } from '@/lib/tickets/qr';
+import { centsToEuros } from '@/lib/money';
 
 interface Registration {
   id: string;
   ticketId: number;
+  /** Server sets this only when the ticket is valid for check-in. */
+  qrToken: string | null;
   status: string;
   createdAt: string;
   notificationsMuted: boolean;
@@ -42,7 +45,7 @@ interface Registration {
     } | null;
   };
   payments: Array<{
-    amount: number;
+    amountCents: number;
     currency: string;
     paymentStatus: string;
   }>;
@@ -100,14 +103,6 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
       <Button component={Link} href="/" sx={{ mt: 2 }}>Browse Events</Button>
     </Box>
   );
-
-  const canShowQr = (reg: Registration) => {
-    if (reg.status === 'CANCELLED' || reg.status === 'WAITLISTED') {
-      return false;
-    }
-
-    return !reg.payments.some(payment => payment.paymentStatus === 'PENDING' || payment.paymentStatus === 'FAILED');
-  };
 
   const toggleRegistration = (registrationId: string) => {
     setExpandedRegistrationIds((current) => {
@@ -212,8 +207,8 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                       {reg.payments.length > 0 ? (
                         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                           {reg.payments.map((p) => (
-                            <Box key={`${p.amount}-${p.currency}-${p.paymentStatus}`}>
-                              <Typography variant="h6">{p.amount}{p.currency}</Typography>
+                            <Box key={`${p.amountCents}-${p.currency}-${p.paymentStatus}`}>
+                              <Typography variant="h6">{centsToEuros(p.amountCents)}{p.currency}</Typography>
                               <Chip
                                 label={p.paymentStatus}
                                 size="small"
@@ -227,7 +222,7 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                       )}
                     </Box>
 
-                    {canShowQr(reg) ? (
+                    {reg.qrToken ? (
                       <Box
                         sx={{
                           alignSelf: { xs: 'center', sm: 'flex-start' },
@@ -236,7 +231,7 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                         }}
                       >
                         <QRCode
-                          value={formatTicketQrPayload({ eventId: reg.event.id, ticketId: reg.ticketId })}
+                          value={formatTicketQrPayload({ eventId: reg.event.id, ticketId: reg.ticketId, token: reg.qrToken })}
                           size={128}
                         />
                       </Box>

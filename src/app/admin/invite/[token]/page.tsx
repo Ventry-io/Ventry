@@ -53,10 +53,10 @@ export default function InvitePage() {
   const load = useCallback(() => {
     return fetch(`/api/admin/invite/${token}`).then(async (res) => {
       const body = (await res.json()) as { invitation?: InviteDetails; error?: string };
-      if (!res.ok) {
+      if (!res.ok || !body.invitation) {
         setFetchError(body.error ?? "Failed to load invitation");
       } else {
-        setInvite(body.invitation!);
+        setInvite(body.invitation);
       }
     }).catch(() => {
       setFetchError("Failed to load invitation");
@@ -84,6 +84,7 @@ export default function InvitePage() {
         return;
       }
       setDone("accepted");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload: the admin layout caches the org list
       setTimeout(() => window.location.assign(`/admin/organization?orgFilter=${encodeURIComponent(invite.organizationId)}`), 2000);
     } catch {
       setActionError("Failed to accept invitation");

@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
   if (!bot || (organizationId && bot.organizationId !== organizationId)) {
     return NextResponse.json({ error: organizationId ? "This organization has no Telegram bot" : "Telegram is not configured" }, { status: 404 });
   }
-  const token = await createLinkToken(id);
+  const token = await createLinkToken(id, bot.key);
   return NextResponse.json({ url: `https://t.me/${bot.username}?start=${token}`, expiresAt: new Date(Date.now() + LINK_TTL_MS) });
 }
 

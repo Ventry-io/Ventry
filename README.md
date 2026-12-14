@@ -88,6 +88,10 @@ Expected Caddy routing on the server:
 - `ventry.m-loeffler.de` -> `http://127.0.0.1:5000`
 - `dev-ventry.m-loeffler.de` -> `http://127.0.0.1:5001`
 
+Keep both ports bound to `127.0.0.1` so every request passes through Caddy. The sign-in and sign-up rate limits use the client address from the `X-Forwarded-For` header that Caddy sets. A client that reaches the app directly can send its own header and avoid the limit.
+
+The app rejects `POST`, `PUT`, `PATCH` and `DELETE` requests to `/api` that a browser sent from another origin. It compares the `Origin` header with `X-Forwarded-Host`, or with `Host` when that header is absent. Caddy forwards `Host` unchanged by default. A proxy that rewrites `Host` must set `X-Forwarded-Host`.
+
 Deployment prerequisites on the server:
 
 - `/docker/ventry/.dev.env`

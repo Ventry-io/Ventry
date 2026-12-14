@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PRICE_EUROS } from "@/lib/money";
 import { StayPolicySchema, type StayPolicy } from "./accommodation";
 
 const EventIdSchema = z.uuid();
@@ -28,7 +29,7 @@ const ProductSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().min(1, "Product name is required"),
   description: z.string().nullable().optional(),
-  price: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>().nonnegative("Price cannot be negative")),
+  price: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>().nonnegative("Price cannot be negative").max(MAX_PRICE_EUROS, "Price is too high").multipleOf(0.01, "Price can have at most 2 decimal places")),
   type: ProductTypeSchema,
   capacity: z.coerce.number().int().positive().nullable().optional(),
   order: z.coerce.number().int().default(0),
@@ -115,7 +116,7 @@ export const EventBaseObject = z.object({
   startDate: z.coerce.date(),
   endDate: z.coerce.date(),
   location: LocationSchema,
-  imageUrl: z.url().nullable().optional(),
+  imageUrl: z.url({ protocol: /^https?$/ }).nullable().optional(),
   products: z.array(ProductSchema).default([]),
 
   /** Scheduled time for automatic status change to PUBLISHED */
@@ -129,7 +130,7 @@ export const EventBaseObject = z.object({
   /** Require organizer approval before payment can be made */
   requireApproval: z.boolean().default(false),
   /** Allow a ticket to be accepted only once at check-in */
-  scanOnce: z.boolean().default(false),
+  scanOnce: z.boolean().default(true),
   /** Enable the event community feed */
   communityEnabled: z.boolean().default(false),
   /** Keep posting/reactions open after the event end date */

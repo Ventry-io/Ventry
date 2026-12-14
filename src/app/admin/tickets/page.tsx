@@ -1,7 +1,7 @@
 import { withEventScope } from "@/lib/events/admin-context";
 import { redirect } from "next/navigation";
 import { Alert, Box, Typography } from "@mui/material";
-import { checkAdminAuth, adminEventFilter } from "@/lib/auth/admin";
+import { checkAdminAuth, getAdminFinanceAccess } from "@/lib/auth/admin";
 import { prisma } from "@/lib/prisma/prisma";
 import AdminTicketsOverview from "@/components/admin/tickets/AdminTicketsOverview";
 import type { AdminTicket } from "@/components/admin/tickets/AdminTicketsOverview";
@@ -66,8 +66,9 @@ async function AdminTicketsPageContent({ searchParams }: Props) {
     return <Alert severity="error">Your account has no admin profile.</Alert>;
   }
 
-  const eventFilter = await adminEventFilter(authResult.adminId, orgFilter);
-  const tickets = await prisma.supportTicket.findMany({
+  // Same scope as the support-ticket API: own events plus orgs where the admin owns or holds SUPPORT_TICKETS.
+  const { eventFilter } = await getAdminFinanceAccess(authResult.adminId, orgFilter, "SUPPORT_TICKETS");
+  const tickets = !eventFilter ? [] : await prisma.supportTicket.findMany({
     where: { event: withEventScope(eventFilter, eventId) },
     include: adminTicketInclude,
     orderBy: {

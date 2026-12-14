@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { appUrl } from "@/lib/app-url";
 import type { TelegramBot } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma/prisma";
 
@@ -22,7 +23,8 @@ export function encryptSecret(plain: string) {
 
 export function decryptSecret(box: string) {
   const [iv, tag, data] = box.split(".").map((part) => Buffer.from(part, "base64url"));
-  const decipher = createDecipheriv("aes-256-gcm", key(), iv);
+  // Pin the tag length: otherwise a truncated tag (down to 4 bytes) is accepted.
+  const decipher = createDecipheriv("aes-256-gcm", key(), iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
 }
@@ -64,5 +66,5 @@ export async function botForOrganization(organizationId?: string | null) {
   return row ? toBot(row) : officialBot();
 }
 
-export const appUrl = () => process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
+export { appUrl } from "@/lib/app-url";
 export const webhookUrl = (key: string) => `${appUrl()}/api/webhooks/telegram/${key}`;

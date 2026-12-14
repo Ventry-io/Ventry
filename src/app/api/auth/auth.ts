@@ -9,18 +9,18 @@ import { lastLoginMethod, twoFactor, multiSession } from "better-auth/plugins";
 import { hashPassword } from "@/lib/bcrypt";
 import { verifyPassword } from "@/lib/auth/verify";
 import { sendMail } from "@/lib/mail";
-import { renderComponentToHTML } from "@/lib/helpers/html";
-import WelcomeMail from "@/components/emails/WelcomeMail";
+import { escapeHtml, renderComponentToHTML } from "@/lib/helpers/html";
 import EmailVerificationMail from "@/components/emails/EmailVerificationMail";
 import { getTrustedOrigins } from "@/lib/security/origins";
 import { TELEGRAM_PROVIDER_ID, onTelegramAccountCreated, provesPlaceholderReplacement, telegramLoginPlugins } from "@/lib/auth/telegram-login";
 import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "@/lib/auth/oauth-proxy";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
-import { signUpAdditionalFieldsSchema } from "@/types/schemas/signup";
+import { signUpAdditionalFieldsSchema, updateUserFieldsSchema } from "@/types/schemas/signup";
 import { resolveUniqueUsername, sanitizeUsername, isUsernameAvailable } from "@/lib/user/unique-name";
 
 const cookiePrefix = "VENTRY";
+const BCRYPT_MAX_BYTES = 72;
 const oauthProxyConfig = getOAuthProxyConfig();
 
 function clampDisplayName(name: string | null | undefined) {
@@ -32,7 +32,15 @@ export const auth = betterAuth({
         enabled: true,
         window: 15 * 60,
         max: 100,
-        customRules: { "/send-verification-email": { window: 60, max: 1 } },
+        // Mail-sending endpoints: an unverified (Telegram) account can point change-email at any address,
+        // and the reset/verification mails go to arbitrary existing addresses. Keep them from becoming a mail cannon.
+        customRules: {
+            "/sign-up/email": { window: 60, max: 3 },
+            "/send-verification-email": { window: 60, max: 1 },
+            "/change-email": { window: 60 * 60, max: 3 },
+            "/request-password-reset": { window: 15 * 60, max: 3 },
+            "/two-factor/send-otp": { window: 5 * 60, max: 3 },
+        },
     },
     advanced: {
         cookiePrefix,
@@ -47,9 +55,9 @@ export const auth = betterAuth({
         // REMOVED nextCookies() - causes state_mismatch with custom domains
         twoFactor({
             otpOptions: {
-                async sendOTP({ user: _user, otp: _otp }, _request) {
-                    // TODO: Send email
-
+                async sendOTP({ user, otp }) {
+                    const { success } = await sendMail(user.email, "Your Ventry sign-in code", `<p>Your sign-in code: <strong>${escapeHtml(otp)}</strong></p><p>It expires in a few minutes. If you did not try to sign in, change your password.</p>`);
+                    if (!success) throw new APIError("INTERNAL_SERVER_ERROR", { message: "Could not send the sign-in code." });
                 },
             }
         }),
@@ -68,8 +76,23 @@ export const auth = betterAuth({
                     throw new APIError("FORBIDDEN", { message: "Security check failed or expired. Please retry." });
                 }
             }
+            // bcrypt ignores bytes past 72, and maxPasswordLength counts characters.
+            const newPassword = ctx.path === "/sign-up/email" ? ctx.body?.password : ctx.body?.newPassword;
+            if (typeof newPassword === "string" && Buffer.byteLength(newPassword) > BCRYPT_MAX_BYTES) {
+                throw new APIError("BAD_REQUEST", { message: "Password too long" });
+            }
+            // user.image is only set from the OAuth profile; a client value would feed the avatar import (SSRF, #183).
+            if (ctx.path === "/update-user" && ctx.body && "image" in ctx.body) {
+                throw new APIError("BAD_REQUEST", { message: "Upload profile pictures from your profile page." });
+            }
+            if (ctx.path === "/update-user") {
+                const profile = updateUserFieldsSchema.safeParse(ctx.body ?? {});
+                if (!profile.success) {
+                    throw new APIError("BAD_REQUEST", { message: profile.error.issues[0]?.message ?? "Invalid profile data" });
+                }
+            }
             // Telegram login only via redirect: a client-submitted ID token could be replayed without our nonce.
-            if (ctx.path === "/sign-in/social" && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
+            if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
                 throw new APIError("BAD_REQUEST", { message: "Use the Telegram sign-in button." });
             }
             if (ctx.path === "/unlink-account") {
@@ -138,7 +161,13 @@ export const auth = betterAuth({
                 // that isn't subject to `input: false` field-stripping (see
                 // the `username` additionalField comment above), so this is
                 // the single choke point for auto-generating one.
-                before: async (user) => {
+                before: async (user, ctx) => {
+                    // Social sign-up with an address the provider has not verified: refusing it stops a pre-account
+                    // hijack (attacker claims victim@x via an unverified GitHub email, victim later resets the password
+                    // and uses an account the attacker can still enter). Email sign-up verifies by link instead.
+                    if (!user.emailVerified && ctx?.path !== "/sign-up/email" && !isPlaceholderEmail(user.email)) {
+                        throw new APIError("FORBIDDEN", { message: "Verify this email address with your provider first, or sign up with email." });
+                    }
                     const seed = (typeof user.name === "string" && user.name.trim()) || "user";
                     const username = await resolveUniqueUsername(sanitizeUsername(seed));
                     return { data: { username } };
@@ -234,8 +263,9 @@ export const auth = betterAuth({
     },
     account: {
         accountLinking: {
-            enabled: true, // Enable - but we control it via allow_oauth_linking cookie
-            trustedProviders: ["github", "google"]
+            // Implicit linking only when the provider says the email is verified. No trustedProviders:
+            // trust skips that check. Signed-in users link via authClient.linkSocial.
+            enabled: true
         }
     },
     emailVerification: {
@@ -255,8 +285,10 @@ export const auth = betterAuth({
             }
             // Send email verification using proper template
             try {
+                // The address is unverified, so it may belong to a stranger: never put the attacker-chosen
+                // display name into this mail (spam/phishing text from our domain).
                 const verificationHTML = await renderComponentToHTML(EmailVerificationMail, {
-                    userName: user.name,
+                    userName: "there",
                     verificationUrl: verificationUrl.toString(),
                     expiryHours: 24
                 });
@@ -288,10 +320,12 @@ export const auth = betterAuth({
             hash: hashPassword,
             verify: verifyPassword
         },
+        // bcrypt silently ignores bytes after 72; the before hook also rejects multibyte passwords over that.
+        maxPasswordLength: BCRYPT_MAX_BYTES,
         revokeSessionsOnPasswordReset: true,
-        async onPasswordReset(data) {
-            console.log("Password reset requested for:", data.user.email);
-
+        // Duplicate sign-ups get a generic success (no enumeration, #191); tell the real owner instead.
+        async onExistingUserSignUp({ user }) {
+            await sendMail(user.email, "Sign-up attempt on your Ventry account", `<p>Hi ${escapeHtml(user.name || 'there')},</p><p>Someone tried to create a Ventry account with this email address. You already have one: sign in, or reset your password if you forgot it.</p><p>If this was not you, you can ignore this email.</p>`);
         },
         async sendResetPassword({ user, url}) {
             // Send password reset email
@@ -299,7 +333,7 @@ export const auth = betterAuth({
                 const { success, error } = await sendMail(
                     user.email,
                     "Reset Your Password",
-                    `<p>Hi ${user.name || 'there'},</p><p>You requested to reset your password. Click the link below to continue:</p><p><a href="${url}">Reset Password</a></p><p>If you didn't request this, you can safely ignore this email.</p>`
+                    `<p>Hi ${escapeHtml(user.name || 'there')},</p><p>You requested to reset your password. Click the link below to continue:</p><p><a href="${escapeHtml(url)}">Reset Password</a></p><p>If you didn't request this, you can safely ignore this email.</p>`
                 );
                 
                 if (!success) {
@@ -341,43 +375,11 @@ export const auth = betterAuth({
                     oauthLegalNameSuggestion: clampDisplayName(profile.name),
                     email: profile.email,
                     image: profile.avatar_url,
-                    emailVerified: true // GitHub emails are verified
+                    // No emailVerified override: better-auth reads the real flag from /user/emails.
+                    // Forcing true let an unverified GitHub email take over a Ventry account.
                 }
             },
             disableSignUp: false // Allow new users to sign up via GitHub
-        }
-    },
-    events: {
-        signUp: {
-            after: async (context: unknown) => {
-                // Send welcome email after successful registration
-                const { user } = context as { user: { email: string; name: string } };
-                
-                if (user?.email && user?.name) {
-                    try {
-                        console.log("🎉 Sending welcome email to new user:", user.email);
-                        
-                        const welcomeHTML = await renderComponentToHTML(WelcomeMail, {
-                            userName: user.name,
-                            loginUrl: `${process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || 'https://local.dev:3443'}/login`
-                        });
-
-                        const { success, error } = await sendMail(
-                            user.email,
-                            "Welcome to Ventry!",
-                            welcomeHTML
-                        );
-
-                        if (success) {
-                            console.log("✅ Welcome email sent successfully to:", user.email);
-                        } else {
-                            console.error("❌ Failed to send welcome email:", error);
-                        }
-                    } catch (err) {
-                        console.error("💥 Error sending welcome email:", err);
-                    }
-                }
-            }
         }
     }
 });

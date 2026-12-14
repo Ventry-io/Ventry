@@ -22,7 +22,8 @@ vi.mock('better-auth/adapters/prisma', async () => {
   return { prismaAdapter: () => memoryAdapter(db) };
 });
 vi.mock('@/lib/mail', () => ({ sendMail: sendMailMock }));
-vi.mock('@/lib/helpers/html', () => ({
+vi.mock('@/lib/helpers/html', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/helpers/html')>()),
   renderComponentToHTML: (_component: unknown, props: { verificationUrl: string }) => Promise.resolve(props.verificationUrl),
 }));
 
@@ -76,6 +77,34 @@ describe('Better Auth 1.7 compatibility', () => {
       expect(profile).not.toHaveProperty('id');
       expect(profile).toMatchObject({ name: 'Alice Example', oauthLegalNameSuggestion: 'Alice Example' });
     }
+    // Account takeover guard: GitHub's real verified flag must survive, and no provider is trusted blindly.
+    expect(github).not.toHaveProperty('emailVerified');
+    expect(auth.options.account?.accountLinking).not.toHaveProperty('trustedProviders');
+  });
+});
+
+describe('Profile updates through /update-user', () => {
+  const updateUser = (body: Record<string, unknown>) => auth.handler(new Request(`${BASE_URL}/api/auth/update-user`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', origin: BASE_URL, cookie },
+    body: JSON.stringify(body),
+  }));
+
+  it.each([
+    ['an oversized legal name', { legalName: 'L'.repeat(201) }],
+    ['an oversized name suggestion', { oauthLegalNameSuggestion: 'S'.repeat(201) }],
+    ['an oversized postal code', { addressPostalCode: 'P'.repeat(41) }],
+    ['an unknown country', { addressCountry: 'not-a-country' }],
+    ['an oversized display name', { name: 'A'.repeat(256) }],
+  ])('rejects %s', async (_name, body) => {
+    const before = { ...db.user[0] };
+    expect((await updateUser(body)).status).toBe(400);
+    expect(db.user[0]).toEqual(before);
+  });
+
+  it('stores values inside the limits', async () => {
+    expect((await updateUser({ legalName: 'Alice Example', addressCountry: 'DE' })).status).toBe(200);
+    expect(db.user[0]).toMatchObject({ legalName: 'Alice Example', addressCountry: 'DE' });
   });
 });
 
@@ -87,7 +116,7 @@ describe('Verified email changes', () => {
     });
     expect(response.status).toBe(200);
     const mail = sendMailMock.mock.calls.find(([, subject]) => subject === 'Verify Your Email Address - Ventry');
-    const link = new URL(mail![2]);
+    const link = new URL(mail?.[2] ?? "");
     expect(link.searchParams.get('callbackURL')).toBe('/events/42/register');
     const verified = await auth.handler(new Request(link));
     expect(verified.headers.get('location')).toBe('/events/42/register');
@@ -216,7 +245,7 @@ describe('Unlinking accounts', () => {
     expect(sendMailMock).toHaveBeenCalledWith('alice@example.com', 'Reset Your Password', expect.any(String));
     const verification = db.verification.find(row => String(row.identifier).startsWith('reset-password:'));
     expect(verification).toBeDefined();
-    const token = String(verification!.identifier).slice('reset-password:'.length);
+    const token = String(verification?.identifier).slice('reset-password:'.length);
     await auth.api.resetPassword({ body: { token, newPassword: 'New-test-password-123!' } });
     const login = await auth.api.signInEmail({
       body: { email: 'alice@example.com', password: 'New-test-password-123!' }, asResponse: true,

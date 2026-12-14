@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PRICE_EUROS } from "@/lib/money";
 
 /**
  * Hotel/Stay policy of the event.
@@ -23,7 +24,7 @@ const HotelStayPolicySchema = z.object({
     /** Auto = use the selected room price; Custom = explicit fee */
     pricingMode: StayFeeModeSchema.default("AUTO"),
     /** costs per extra-night (if relevant) */
-    feePerNight: z.coerce.number().nonnegative().optional(),
+    feePerNight: z.coerce.number().nonnegative().max(MAX_PRICE_EUROS).optional(),
   }).strict(),
 
   lateDeparture: z.object({
@@ -34,7 +35,7 @@ const HotelStayPolicySchema = z.object({
     /** Auto = use the selected room price; Custom = explicit fee */
     pricingMode: StayFeeModeSchema.default("AUTO"),
     /** costs per extra-night (if relevant) */
-    feePerNight: z.coerce.number().nonnegative().optional(),
+    feePerNight: z.coerce.number().nonnegative().max(MAX_PRICE_EUROS).optional(),
   }).strict()
 })
 .superRefine((data, ctx) => {

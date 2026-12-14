@@ -10,11 +10,12 @@ import { AttachMoney, TrendingUp, Cancel, HourglassEmpty } from "@mui/icons-mate
 import StatCard from "@/components/admin/StatCard/StatCard";
 import { checkAdminAuth } from "@/lib/auth/admin";
 import { redirect } from "next/navigation";
+import { centsToEuros } from "@/lib/money";
 import { getBillingData } from "./billing-data";
 import RecentPaymentsTable from "./RecentPaymentsTable";
 
-const fmt = (amount: number) =>
-    `€\u202f${amount.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = (cents: number) =>
+    `€\u202f${centsToEuros(cents).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 async function BillingContent({ adminId, orgScope, eventId }: { adminId: string; orgScope?: string; eventId: string }) {
     const data = await getBillingData(adminId, orgScope, eventId);
@@ -35,7 +36,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
         userEmail: p.user.email,
         eventName: p.registration.event.name,
         ownerName: p.registration.event.organization?.name ?? p.registration.event.owner?.user.name ?? "—",
-        amount: p.amount,
+        amount: centsToEuros(p.amountCents),
         currency: p.currency.toUpperCase(),
         paymentStatus: p.paymentStatus,
     }));
@@ -58,7 +59,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Gross Revenue"
-                    value={fmt(data.completed.sum)}
+                    value={fmt(data.completed.sumCents)}
                     sub={`${data.completed.count} completed payments`}
                     Icon={TrendingUp}
                     color="success.main"
@@ -67,7 +68,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Est. Stripe Fees"
-                    value={fmt(data.stripeFees)}
+                    value={fmt(data.stripeFeesCents)}
                     sub="1.5% + €0.25 / txn (approx.)"
                     Icon={AttachMoney}
                     color="warning.main"
@@ -76,7 +77,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Platform Fee"
-                    value={fmt(data.platformFees)}
+                    value={fmt(data.platformFeesCents)}
                     sub="Ventry's own cut"
                     Icon={AttachMoney}
                     color="warning.main"
@@ -85,7 +86,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Net Revenue"
-                    value={fmt(data.netRevenue)}
+                    value={fmt(data.netRevenueCents)}
                     sub="After estimated fees"
                     Icon={AttachMoney}
                     color="primary.main"
@@ -94,7 +95,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Pending"
-                    value={fmt(data.pending.sum)}
+                    value={fmt(data.pending.sumCents)}
                     sub={`${data.pending.count} payments`}
                     Icon={HourglassEmpty}
                     color="info.main"
@@ -103,7 +104,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Failed"
-                    value={fmt(data.failed.sum)}
+                    value={fmt(data.failed.sumCents)}
                     sub={`${data.failed.count} payments`}
                     Icon={Cancel}
                     color="error.main"
@@ -112,7 +113,7 @@ async function BillingContent({ adminId, orgScope, eventId }: { adminId: string;
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                 <StatCard
                     label="Refunded"
-                    value={fmt(data.refunded.sum)}
+                    value={fmt(data.refunded.sumCents)}
                     sub={`${data.refunded.count} payments`}
                     Icon={Cancel}
                     color="text.secondary"

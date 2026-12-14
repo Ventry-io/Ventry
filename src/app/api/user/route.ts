@@ -1,13 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { verifyTurnstile } from "@/lib/auth/turnstile";
 import { type NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
 
-import { userSchema, createUserSchema } from "@/types/user";
-import { hashPassword } from "@/lib/bcrypt";
-import { checkPasswordStrength } from "@/lib/auth/password-strength";
+import { userSchema } from "@/types/user";
 import { z } from "zod";
+
+const DELETE_ACCOUNT_SESSION_MAX_AGE_MS = 15 * 60_000;
 
 // GET: Retrieve the signed-in user's own profile. Other users' private data (email, address) is never exposed.
 export async function GET(req: NextRequest) {
@@ -65,104 +63,6 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST: Create a new user
-export async function POST(req: NextRequest) {
-  try {
-    if (!await verifyTurnstile(req.headers)) {
-      return NextResponse.json({ error: "Security check failed or expired. Please retry." }, { status: 403 });
-    }
-    if (!req.headers.get("content-type")?.includes("application/json")) {
-      return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
-    }
-
-    let body: unknown;
-    try {
-      body = await req.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-    }
-
-    const parsed = createUserSchema.safeParse(body);
-    
-    if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
-    }
-
-    // Check if email is already in use
-    const existingUser = await prisma.user.findUnique({
-      where: { email: parsed.data.email }
-    });
-
-    if (existingUser) {
-      return NextResponse.json({ error: "Email is already in use" }, { status: 409 });
-    }
-
-    // Check password strength
-    const { password } = parsed.data;
-    // const userInputs = [email, name]; // Include user info to check for similarities
-    const userInputs = Object.entries(parsed.data).filter(([key]) => !["password"].includes(key)).map(([, value]) => String(value));
-    const strengthResult = checkPasswordStrength(password, userInputs, 2);
-    
-    if (!strengthResult.isStrong) {
-      return NextResponse.json({ 
-        error: "Password is too weak", 
-        feedback: strengthResult.feedback,
-        strength: strengthResult.strengthText,
-        score: strengthResult.score
-      }, { status: 400 });
-    }
-
-    // Hash the password before storing it
-    const hashedPassword = await hashPassword(parsed.data.password);
-
-    // Better Auth only finds a credential account whose accountId equals the user id (sign-in, reset).
-    const id = randomUUID();
-    const newUser = await prisma.user.create({
-      data: {
-        id,
-        name: parsed.data.name,
-        email: parsed.data.email,
-        legalName: parsed.data.legalName,
-        addressLine1: parsed.data.addressLine1,
-        addressLine2: parsed.data.addressLine2,
-        addressCity: parsed.data.addressCity,
-        addressState: parsed.data.addressState,
-        addressPostalCode: parsed.data.addressPostalCode,
-        addressCountry: parsed.data.addressCountry,
-        emailVerified: false,
-        accounts: {
-          create: {
-            providerId: 'credential',
-            accountId: id,
-            password: hashedPassword,
-          }
-        }
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        country: true,
-        legalName: true,
-        addressLine1: true,
-        addressLine2: true,
-        addressCity: true,
-        addressState: true,
-        addressPostalCode: true,
-        addressCountry: true,
-        profilePictures: true,
-        createdAt: true,
-        updatedAt: true,
-      }
-    });
-
-    return NextResponse.json(newUser, { status: 201 });
-  } catch (error) {
-    console.error("Error creating user:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
-  }
-}
-
 // PATCH: Update user
 export async function PATCH(req: NextRequest) {
   try {
@@ -209,52 +109,13 @@ export async function PATCH(req: NextRequest) {
     // Check if user exists
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: {
-        accounts: {
-          where: { providerId: 'credential' }
-        }
-      }
+      select: { id: true }
     });
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    // Handle password update separately (in accounts table)
-    if (parsed.data.password) {
-      const hashedPassword = await hashPassword(parsed.data.password);
-      
-      // Find or create credential account
-      const credentialAccount = user.accounts.find(acc => acc.providerId === 'credential');
-      
-      if (credentialAccount) {
-        // Update existing credential account
-        await prisma.account.update({
-          where: { 
-            id_providerId: {
-              id: credentialAccount.id,
-              providerId: 'credential'
-            }
-          },
-          data: { password: hashedPassword }
-        });
-      } else {
-        // Create new credential account if it doesn't exist (accountId = user id, as Better Auth expects)
-        await prisma.account.create({
-          data: {
-            providerId: 'credential',
-            accountId: userId,
-            userId: userId,
-            password: hashedPassword,
-          }
-        });
-      }
-      
-      // Remove password from update data (it's not in user table)
-      delete parsed.data.password;
-    }
-
-    // Update user (without password)
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: parsed.data,
@@ -306,6 +167,11 @@ export async function DELETE(req: NextRequest) {
     // Users can only delete their own account
     if (userId !== session.user.id) {
       return NextResponse.json({ error: "Forbidden - You can only delete your own account" }, { status: 403 });
+    }
+
+    // A session left open or stolen must not be enough for an irreversible delete.
+    if (Date.now() - new Date(session.session.createdAt).getTime() > DELETE_ACCOUNT_SESSION_MAX_AGE_MS) {
+      return NextResponse.json({ error: "Sign in again to delete your account. This is only possible for 15 minutes after signing in." }, { status: 403 });
     }
 
     // Check if user exists

@@ -171,6 +171,7 @@ export default function CompleteProfileWizard({
   const [submitting, setSubmitting] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refocus on every step change
   useEffect(() => {
     contentRef.current?.focus();
   }, [step]);

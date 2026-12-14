@@ -24,3 +24,8 @@ export const signUpAdditionalFieldsSchema = z.object({
   addressPostalCode: z.string().trim().max(40, "Postal code is too long").nullable().optional(),
   addressCountry: optionalCountryCodeSchema,
 });
+
+/** The same limits for better-auth's /update-user, which takes these fields straight from the client. */
+export const updateUserFieldsSchema = signUpAdditionalFieldsSchema.partial().extend({
+  oauthLegalNameSuggestion: z.string().trim().max(200, "Legal name is too long").nullable().optional(),
+});

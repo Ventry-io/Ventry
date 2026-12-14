@@ -203,7 +203,8 @@ export async function adminEventFilter(adminId: string, orgScope?: string) {
   };
 }
 
-export async function getAdminFinanceAccess(adminId: string, orgScope?: string): Promise<{
+/** Events the admin may see for one org permission: own events plus orgs they own or hold `permission` in. */
+export async function getAdminFinanceAccess(adminId: string, orgScope?: string, permission: AdminOrgPermission = "STRIPE_FINANCES"): Promise<{
   eventFilter: Prisma.EventWhereInput | null;
   hasRestrictedOrganizations: boolean;
 }> {
@@ -221,7 +222,7 @@ export async function getAdminFinanceAccess(adminId: string, orgScope?: string):
     select: { organizationId: true, permissions: true, organization: { select: { ownerId: true } } },
   });
   const allowed = memberships.filter(m =>
-    m.organization.ownerId === adminId || m.permissions.includes("STRIPE_FINANCES")
+    m.organization.ownerId === adminId || m.permissions.includes(permission)
   );
 
   if (filtered) {

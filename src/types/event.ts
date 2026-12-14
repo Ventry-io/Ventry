@@ -10,7 +10,7 @@ export interface SerializedLocation {
 export interface SerializedProduct {
   id: string;
   name: string;
-  price: number;
+  priceCents: number;
   description: string | null;
   type?: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
   capacity?: number | null;

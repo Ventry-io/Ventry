@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   Box,
@@ -17,6 +17,7 @@ import {
 type Org = { id: string; name: string };
 
 function AdminOrgFilterSelectInner() {
+  const labelId = useId();
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const router = useRouter();
   const pathname = usePathname();
@@ -53,9 +54,9 @@ function AdminOrgFilterSelectInner() {
   return (
     <Box sx={{ mb: 2 }}>
       <FormControl size="small" sx={{ minWidth: 220 }}>
-        <InputLabel id="org-filter-label">Organization</InputLabel>
+        <InputLabel id={labelId}>Organization</InputLabel>
         <Select
-          labelId="org-filter-label"
+          labelId={labelId}
           label="Organization"
           multiple
           displayEmpty

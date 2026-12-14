@@ -12,9 +12,7 @@ const prismaMock = vi.hoisted(() => ({
 }));
 
 const authMock = vi.hoisted(() => ({
-  api: {
-    signUpEmail: vi.fn(),
-  },
+  handler: vi.fn<(request: Request) => Promise<Response>>(),
 }));
 
 vi.mock("@/lib/prisma/prisma", () => ({
@@ -34,6 +32,10 @@ function postRequest(body: unknown) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+function signUpBody() {
+  return authMock.handler.mock.calls[0][0].clone().json();
 }
 
 const VALID_INDIVIDUAL = {
@@ -60,7 +62,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     vi.clearAllMocks();
     prismaMock.user.findUnique.mockResolvedValue(null);
     prismaMock.adminOrganization.findUnique.mockResolvedValue(null);
-    authMock.api.signUpEmail.mockResolvedValue({ user: { id: "user-1" } });
+    authMock.handler.mockImplementation(async () => Response.json({ token: null, user: { id: "user-1" } }));
     prismaMock.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
       fn({
         user: { update: vi.fn() },
@@ -74,10 +76,8 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     prismaMock.$transaction.mockRejectedValueOnce(new Error("Connection interrupted"));
     const response = await registerOrganizerRoute.POST(postRequest({ ...VALID_INDIVIDUAL, callbackURL: "/events/42" }));
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ success: true, organizerSetupPending: true });
-    expect(authMock.api.signUpEmail).toHaveBeenCalledWith(expect.objectContaining({
-      body: expect.objectContaining({ callbackURL: "/complete-profile?intent=organizer&callbackUrl=%2Fevents%2F42" }),
-    }));
+    expect(await response.json()).toEqual({ success: true });
+    expect(await signUpBody()).toMatchObject({ callbackURL: "/complete-profile?intent=organizer&callbackUrl=%2Fevents%2F42" });
   });
 
   it("rejects invalid JSON", async () => {
@@ -99,7 +99,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("rejects a username shorter than 3 characters", async () => {
@@ -108,7 +108,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("rejects a weak password missing an uppercase letter or number", async () => {
@@ -117,7 +117,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid addressCountry", async () => {
@@ -126,7 +126,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -142,7 +142,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("rejects an organization signup missing orgName and orgSlug", async () => {
@@ -151,7 +151,7 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid orgSlug format", async () => {
@@ -160,19 +160,29 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     );
 
     expect(response.status).toBe(400);
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
-  it("rejects registration when the email is already in use", async () => {
+  it("does not reveal whether the email already has an account (#191)", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ id: "existing-user" });
+    authMock.handler.mockImplementation(async () => Response.json({ token: null, user: { id: "synthetic-id" } }));
+    prismaMock.$transaction.mockRejectedValue(new Error("Record to update not found"));
+
+    const existing = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
+    prismaMock.$transaction.mockResolvedValue(undefined);
+    const fresh = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
+
+    expect(existing.status).toBe(fresh.status);
+    expect(await existing.json()).toEqual(await fresh.json());
+  });
+
+  it("passes on better-auth's rate limit response", async () => {
+    authMock.handler.mockImplementation(async () => Response.json({ message: "Too many requests. Please try again later." }, { status: 429 }));
 
     const response = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
 
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({
-      error: "An account with this email already exists.",
-    });
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(response.status).toBe(429);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
   it("rejects registration when the org slug is already taken", async () => {
@@ -182,11 +192,11 @@ describe("App Router: /api/auth/register-organizer POST", () => {
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toEqual({ error: "Organization slug already taken" });
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(authMock.handler).not.toHaveBeenCalled();
   });
 
   it("returns 500 when account creation fails", async () => {
-    authMock.api.signUpEmail.mockResolvedValue(null);
+    authMock.handler.mockImplementation(async () => Response.json(null));
 
     const response = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
 
@@ -198,15 +208,12 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     const response = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
 
     expect(response.status).toBe(201);
-    expect(authMock.api.signUpEmail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          email: VALID_INDIVIDUAL.email,
-          name: VALID_INDIVIDUAL.username,
-          legalName: VALID_INDIVIDUAL.legalName,
-        }),
-      }),
-    );
+    expect(new URL(authMock.handler.mock.calls[0][0].url).pathname).toBe("/api/auth/sign-up/email");
+    expect(await signUpBody()).toMatchObject({
+      email: VALID_INDIVIDUAL.email,
+      name: VALID_INDIVIDUAL.username,
+      legalName: VALID_INDIVIDUAL.legalName,
+    });
   });
 
   it("creates an organization organizer when all data is valid", async () => {

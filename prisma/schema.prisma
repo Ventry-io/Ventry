@@ -243,7 +243,7 @@ model Event {
   pageDesignPublishedAt DateTime?
   requiresHotel       Boolean         @default(false)
   requireApproval     Boolean         @default(false)
-  scanOnce            Boolean         @default(false)
+  scanOnce            Boolean         @default(true)
   organizationId      String?
   communityEnabled    Boolean         @default(false)
   communityOpenAfterEnd Boolean       @default(true)
@@ -403,6 +403,8 @@ model Registration {
   notificationsMuted     Boolean          @default(false)
   /// Opt-out for optional (marketing) organizer messages. Transactional notices ignore it.
   marketingOptOut         Boolean                  @default(false)
+  /// Early-arrival/late-departure fees owed for the confirmed room. Not a product, so not in registrationItems.
+  stayFeeCents            Int                      @default(0)
   payments          Payment[]
   checkInLogs       RegistrationCheckInLog[]
   checkedInBy       Admin?                @relation("RegistrationCheckedInByAdmin", fields: [checkedInByAdminId], references: [id])
@@ -425,7 +427,7 @@ model RegistrationItem {
   id             String       @id @default(cuid())
   registrationId String
   productId      String
-  priceAtBooking Float
+  priceAtBookingCents Int
   createdAt      DateTime     @default(now())
   product        Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
   registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
@@ -468,10 +470,12 @@ model RegistrationCheckInLog {
 model Payment {
   id              String        @id @default(cuid())
   userId          String
-  amount          Float
+  amountCents     Int
   currency        String
   paymentStatus   PaymentStatus @default(PENDING)
   paymentProvider String?
+  /// The only Stripe PaymentIntent allowed to complete this payment (#180).
+  stripePaymentIntentId String? @unique
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   registrationId  String
@@ -506,7 +510,7 @@ model Product {
   id                String             @id @default(cuid())
   name              String
   description       String?
-  price             Float
+  priceCents        Int
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   eventId           Int

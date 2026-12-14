@@ -157,7 +157,7 @@ export async function PATCH(
           statusChanged
             ? `Status changed from ${existing.status} to ${updated.status}`
             : "An organizer replied to your support ticket",
-          `/events/${existing.event.id}`,
+          `/events/${existing.event.id}#support`,
         );
       } catch (notificationError) {
         console.error("Failed to create support ticket update notification:", notificationError);

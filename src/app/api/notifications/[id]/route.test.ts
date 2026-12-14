@@ -3,8 +3,7 @@ import { NextRequest } from "next/server";
 
 const prismaMock = vi.hoisted(() => ({
   notification: {
-    findFirst: vi.fn(),
-    delete: vi.fn(),
+    deleteMany: vi.fn(),
   },
 }));
 
@@ -29,8 +28,7 @@ describe("DELETE /api/notifications/[id]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getSessionMock.mockResolvedValue({ user: { id: USER_ID } });
-    prismaMock.notification.findFirst.mockResolvedValue({ id: NOTIF_ID });
-    prismaMock.notification.delete.mockResolvedValue({});
+    prismaMock.notification.deleteMany.mockResolvedValue({ count: 1 });
   });
 
   it("returns 401 without session", async () => {
@@ -40,7 +38,7 @@ describe("DELETE /api/notifications/[id]", () => {
   });
 
   it("returns 404 when notification does not belong to user", async () => {
-    prismaMock.notification.findFirst.mockResolvedValue(null);
+    prismaMock.notification.deleteMany.mockResolvedValue({ count: 0 });
     const res = await DELETE(req(), PARAMS);
     expect(res.status).toBe(404);
   });
@@ -50,14 +48,6 @@ describe("DELETE /api/notifications/[id]", () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { deleted: boolean };
     expect(body.deleted).toBe(true);
-    expect(prismaMock.notification.delete).toHaveBeenCalledWith({ where: { id: NOTIF_ID } });
-  });
-
-  it("only deletes own notification (findFirst scopes by userId)", async () => {
-    await DELETE(req(), PARAMS);
-    expect(prismaMock.notification.findFirst).toHaveBeenCalledWith({
-      where: { id: NOTIF_ID, userId: USER_ID },
-      select: { id: true },
-    });
+    expect(prismaMock.notification.deleteMany).toHaveBeenCalledWith({ where: { id: NOTIF_ID, userId: USER_ID } });
   });
 });

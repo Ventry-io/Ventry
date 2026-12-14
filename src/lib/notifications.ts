@@ -37,3 +37,27 @@ export async function createNotification(
   await publishNotificationEvent(userId);
   return notification;
 }
+
+export const NOTIFICATION_RETENTION_DAYS = 180;
+const PRUNE_BATCH = 5000;
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
+let lastPrune = 0;
+
+/**
+ * Deletes notifications older than NOTIFICATION_RETENTION_DAYS in small batches (short locks, no
+ * long-running transaction). Runs at most hourly per process; safe to run on several instances at once.
+ */
+export async function pruneNotifications(now = Date.now()) {
+  if (now - lastPrune < PRUNE_EVERY_MS) return 0;
+  lastPrune = now;
+  const cutoff = new Date(now - NOTIFICATION_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  let total = 0;
+  for (;;) {
+    const deleted = await prisma.$executeRaw`
+      DELETE FROM "Notification" WHERE id IN (
+        SELECT id FROM "Notification" WHERE "createdAt" < ${cutoff} LIMIT ${PRUNE_BATCH}
+      )`;
+    total += deleted;
+    if (deleted < PRUNE_BATCH) return total;
+  }
+}

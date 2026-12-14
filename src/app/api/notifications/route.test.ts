@@ -75,7 +75,53 @@ describe("GET /api/notifications", () => {
     const body = await res.json() as { notifications: unknown[]; nextCursor: string | null };
 
     expect(body.notifications).toHaveLength(5);
-    expect(body.nextCursor).toBe("n-4");
+    expect(body.nextCursor).toBe("2026-06-01T12:00:00.000Z_n-4");
+  });
+
+  it("pages by keyset so a deleted cursor row cannot break pagination", async () => {
+    prismaMock.notification.findMany.mockResolvedValue([]);
+    prismaMock.notification.count.mockResolvedValue(0);
+
+    await GET(req("http://localhost/api/notifications?cursor=2026-06-01T12:00:00.000Z_n-4"));
+
+    const createdAt = new Date("2026-06-01T12:00:00.000Z");
+    expect(prismaMock.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: "n-4" } }],
+        }),
+      }),
+    );
+  });
+
+  it("rejects a malformed cursor", async () => {
+    const res = await GET(req("http://localhost/api/notifications?cursor=garbage"));
+    expect(res.status).toBe(400);
+  });
+
+  it("falls back to a safe page size for invalid limits and orders deterministically", async () => {
+    prismaMock.notification.findMany.mockResolvedValue([]);
+    prismaMock.notification.count.mockResolvedValue(0);
+
+    const res = await GET(req("http://localhost/api/notifications?limit=abc"));
+    expect(res.status).toBe(200);
+    await GET(req("http://localhost/api/notifications?limit=-3"));
+    await GET(req("http://localhost/api/notifications?limit=9999"));
+
+    const calls = prismaMock.notification.findMany.mock.calls.map((c) => c[0] as { take: number; orderBy: unknown });
+    expect(calls.map((c) => c.take)).toEqual([21, 2, 51]);
+    expect(calls[0].orderBy).toEqual([{ createdAt: "desc" }, { id: "desc" }]);
+  });
+
+  it("filters to unread when unread=1", async () => {
+    prismaMock.notification.findMany.mockResolvedValue([]);
+    prismaMock.notification.count.mockResolvedValue(0);
+
+    await GET(req("http://localhost/api/notifications?unread=1"));
+
+    expect(prismaMock.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ read: false }) }),
+    );
   });
 
   it("filters by type when type param is provided", async () => {

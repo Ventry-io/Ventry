@@ -1,4 +1,5 @@
 import { CHANNELS, claimDueCampaigns, dispatchIntervalMs, processChannel } from "./dispatcher";
+import { pruneNotifications } from "@/lib/notifications";
 
 /**
  * Runs the outbox dispatcher inside the server process. Claiming and every channel are separate lanes:
@@ -25,7 +26,10 @@ export function startDispatchScheduler(env: NodeJS.ProcessEnv = process.env) {
   };
   const tick = async () => {
     await lane("claim", () => claimDueCampaigns());
-    await Promise.all(CHANNELS.map((channel) => lane(channel, () => processChannel(baseUrl, channel))));
+    await Promise.all([
+      ...CHANNELS.map((channel) => lane(channel, () => processChannel(baseUrl, channel))),
+      lane("notification-retention", () => pruneNotifications()),
+    ]);
   };
   const timer = setInterval(tick, intervalMs);
   timer.unref(); // never keep a process (build worker, test) alive just for this

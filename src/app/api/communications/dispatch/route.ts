@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { runDispatcher } from "@/lib/communications/dispatcher";
+import { pruneNotifications } from "@/lib/notifications";
 
 /**
  * Manual/external trigger for the outbox worker. The server already runs it every minute
@@ -16,7 +17,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    return NextResponse.json(await runDispatcher(process.env.BETTER_AUTH_URL ?? ""));
+    const result = await runDispatcher(process.env.BETTER_AUTH_URL ?? "");
+    return NextResponse.json({ ...result, prunedNotifications: await pruneNotifications() });
   } catch (error) {
     console.error("Communication dispatcher failed:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

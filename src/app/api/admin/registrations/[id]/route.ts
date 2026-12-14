@@ -451,7 +451,7 @@ export async function PATCH(
                         ? `Registration status updated: ${registration.updatedReg.event.name}`
                         : `Registration updated: ${registration.updatedReg.event.name}`,
                     summarizeRegistrationChanges(changes),
-                    `/events/${registration.updatedReg.event.id}`,
+                    `/events/${registration.updatedReg.event.id}#registration`,
                 );
             } catch (notificationError) {
                 console.error("Failed to create registration update notification:", notificationError);

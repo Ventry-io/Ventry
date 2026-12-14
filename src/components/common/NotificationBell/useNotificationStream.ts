@@ -31,6 +31,9 @@ function disconnect() {
   document.removeEventListener("visibilitychange", onVisible);
 }
 
+/** True while the server push connection is open; polling is only needed when it is not. */
+export const isNotificationStreamLive = () => source?.readyState === EventSource.OPEN;
+
 /** Calls `onChange` when a notification arrives (server push) or the tab regains focus. */
 export function useNotificationStream(onChange: Listener) {
   const latest = useRef(onChange);

@@ -5,6 +5,7 @@ import { Prisma } from "@/generated/prisma";
 import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
 import { type RegistrationPreferences, registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
+import { toMoney } from "@/lib/payments/confirm";
 
 type UpdateMode = "full" | "extras";
 
@@ -340,11 +341,11 @@ export async function PATCH(
             const stay = resolveStay(finalConfirmedProducts, { earlyArrival: nextEarlyArrival, lateDeparture: nextLateDeparture }, { ...event, stayPolicy }, serializedProducts);
             const stayFeeTotal = hasCompletedPayment ? 0 : stay.fee;
 
-            const currentSelectionTotal = finalConfirmedProducts.reduce((sum, product) => sum + product.price, 0) + stayFeeTotal;
-            const additionalCharge = addedConfirmedIds
+            const currentSelectionTotal = toMoney(finalConfirmedProducts.reduce((sum, product) => sum + product.price, 0) + stayFeeTotal);
+            const additionalCharge = toMoney(addedConfirmedIds
                 .map((id) => productById.get(id))
                 .filter((product): product is NonNullable<typeof event.products[number]> => Boolean(product))
-                .reduce((sum, product) => sum + product.price, 0);
+                .reduce((sum, product) => sum + product.price, 0));
 
             let paymentId: string | null = null;
             let nextExpiresAt: Date | null = existingRegistration.expiresAt;
@@ -360,7 +361,7 @@ export async function PATCH(
                         const updatedPayment = await tx.payment.update({
                             where: { id: pendingPayment.id },
                             data: {
-                                amount: pendingPayment.amount + additionalCharge
+                                amount: toMoney(pendingPayment.amount + additionalCharge)
                             }
                         });
                         paymentId = updatedPayment.id;

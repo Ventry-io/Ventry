@@ -12,6 +12,7 @@ import {
   loadCommunityEvent,
   refreshCommunityPostsProfilePictures,
   serializeCommunityPost,
+  withFreshImageUrls,
   communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(
       {
-        posts: page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById, organizerIds)),
+        posts: await withFreshImageUrls(page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById, organizerIds))),
         nextCursor: hasMore ? page[page.length - 1]?.id || null : null,
       },
       { status: 200 },
@@ -153,7 +154,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        post: serializeCommunityPost(post, actor.id, undefined, await communityOrganizerIds(event.id)),
+        post: (await withFreshImageUrls([serializeCommunityPost(post, actor.id, undefined, await communityOrganizerIds(event.id))]))[0],
         pending: post.status === PostStatus.PENDING,
       },
       { status: 201 },

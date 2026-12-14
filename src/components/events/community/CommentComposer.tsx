@@ -103,7 +103,6 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
   // Mount-once: the textarea fires a native "scroll" event any time its
   // scrollTop changes for any reason (including the browser auto-scrolling
   // it as typed content grows past maxRows), so no need to re-run per keystroke.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Mention autocomplete
@@ -119,6 +118,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
   // submit-time can swap the visible text for the real token.
   const mentionSpansRef = useRef<MentionTarget[]>([]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per prefill request, keyed by seq
   useEffect(() => {
     if (prefillRequest) {
       setContent(c => prefillRequest.value + c);

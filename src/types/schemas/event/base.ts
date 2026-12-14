@@ -28,7 +28,7 @@ const ProductSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().min(1, "Product name is required"),
   description: z.string().nullable().optional(),
-  price: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>().nonnegative("Price cannot be negative")),
+  price: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>().nonnegative("Price cannot be negative").multipleOf(0.01, "Price can have at most 2 decimal places")),
   type: ProductTypeSchema,
   capacity: z.coerce.number().int().positive().nullable().optional(),
   order: z.coerce.number().int().default(0),

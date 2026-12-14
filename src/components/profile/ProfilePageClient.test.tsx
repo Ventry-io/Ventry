@@ -84,7 +84,7 @@ describe("Profile settings tabs", () => {
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
       id: BASE_USER.id, showConventions: true,
     });
   });
@@ -107,7 +107,7 @@ describe("Profile settings tabs", () => {
     fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
       id: BASE_USER.id, name: 'Alice Updated', socialLinks: { telegram: 'new_handle' },
     });
   });

@@ -6,6 +6,7 @@ import {
   communityPostInclude,
   refreshCommunityPostsProfilePictures,
   serializeCommunityPost,
+  withFreshImageUrls,
   communityOrganizerIds,
 } from "@/lib/community/server";
 import { prisma } from "@/lib/prisma/prisma";
@@ -51,7 +52,7 @@ export async function GET(
   await refreshCommunityPostsProfilePictures(page);
 
   return NextResponse.json({
-    posts: page.map(p => serializeCommunityPost(p, auth.user?.id, mentionedUsersById, organizerIds)),
+    posts: await withFreshImageUrls(page.map(p => serializeCommunityPost(p, auth.user?.id, mentionedUsersById, organizerIds))),
     nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
   });
 }

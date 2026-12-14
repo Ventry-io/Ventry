@@ -71,19 +71,26 @@ const BASE_SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
 
+const STRIPE_ORIGINS = "https://js.stripe.com https://connect-js.stripe.com";
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
+const PAGE_CSP = [
+  `script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === "production" ? "" : "'unsafe-eval' "}${STRIPE_ORIGINS} ${TURNSTILE_ORIGIN}`,
+  `frame-src 'self' ${STRIPE_ORIGINS} https://hooks.stripe.com ${TURNSTILE_ORIGIN} https://www.openstreetmap.org https://t.me`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   async headers() {
     return [
       {
-        // Pages. ponytail: no script-src yet; a nonce CSP forces dynamic rendering, which fights cacheComponents.
-        // Upgrade path: nonce via proxy.ts once pages render dynamically, then drop 'unsafe-inline'.
+        // Pages. 'unsafe-inline' stays: a nonce CSP forces dynamic rendering, which fights cacheComponents.
         source: "/:path*",
-        headers: [
-          ...BASE_SECURITY_HEADERS,
-          { key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'" },
-        ],
+        headers: [...BASE_SECURITY_HEADERS, { key: "Content-Security-Policy", value: PAGE_CSP }],
       },
       {
         // API responses are JSON or printable HTML (badges): never run script there (#177).

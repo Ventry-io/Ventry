@@ -435,8 +435,9 @@ describe('Capacity Limit Integration Test', () => {
   });
 
   it('waitlists the whole booking when the ticket is sold out (no free add-on confirmation)', async () => {
-    mockDb.event!.products[0].soldCount = CAPACITY;
-    mockDb.event!.products.push({ id: 'addon-free', name: 'Free Add-on', price: 0, capacity: null, soldCount: 0, type: 'ADDON', allowWaitlist: true });
+    const products = mockDb.event?.products ?? [];
+    products[0].soldCount = CAPACITY;
+    products.push({ id: 'addon-free', name: 'Free Add-on', price: 0, capacity: null, soldCount: 0, type: 'ADDON', allowWaitlist: true });
     getSessionMock.mockReturnValue({ user: { id: 'attacker' } });
 
     const res = await POST(createRegisterRequest(String(EVENT_ID), { productIds: [PRODUCT_ID, 'addon-free'] }), { params: Promise.resolve({ id: String(EVENT_ID) }) });

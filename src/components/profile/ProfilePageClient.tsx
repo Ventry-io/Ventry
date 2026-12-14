@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -234,6 +234,7 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
   const [activeTab, setActiveTab] = useState('general');
+  const tabsId = useId();
   const [newEmail, setNewEmail] = useState('');
   const [changingEmail, setChangingEmail] = useState(false);
   const [emailRequested, setEmailRequested] = useState(false);
@@ -605,11 +606,11 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
           }}
         >
           {PROFILE_TABS.map(tab => (
-            <Tab key={tab.value} value={tab.value} label={tab.label} id={`profile-tab-${tab.value}`} aria-controls={`profile-panel-${tab.value}`} />
+            <Tab key={tab.value} value={tab.value} label={tab.label} id={`${tabsId}-tab-${tab.value}`} aria-controls={`${tabsId}-panel-${tab.value}`} />
           ))}
         </Tabs>
         <Box sx={{ flex: 1, minWidth: 0, width: '100%' }}>
-          <Box role="tabpanel" id="profile-panel-general" aria-labelledby="profile-tab-general" hidden={activeTab !== 'general'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-general`} aria-labelledby={`${tabsId}-tab-general`} hidden={activeTab !== 'general'} tabIndex={0}>
             {activeTab === 'general' && (
               <Stack spacing={2.5}>
                 <Box sx={sectionSx}>
@@ -698,7 +699,7 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
               </Stack>
             )}
           </Box>
-          <Box role="tabpanel" id="profile-panel-personal" aria-labelledby="profile-tab-personal" hidden={activeTab !== 'personal'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-personal`} aria-labelledby={`${tabsId}-tab-personal`} hidden={activeTab !== 'personal'} tabIndex={0}>
             {activeTab === 'personal' && (
               <Stack spacing={2.5}>
                 <Box sx={sectionSx}>
@@ -930,7 +931,7 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
               </Stack>
             )}
           </Box>
-          <Box role="tabpanel" id="profile-panel-socials" aria-labelledby="profile-tab-socials" hidden={activeTab !== 'socials'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-socials`} aria-labelledby={`${tabsId}-tab-socials`} hidden={activeTab !== 'socials'} tabIndex={0}>
             {activeTab === 'socials' && (
               <Stack spacing={2.5}>
                 <Box sx={sectionSx}>
@@ -1006,7 +1007,7 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
               </Stack>
             )}
           </Box>
-          <Box role="tabpanel" id="profile-panel-auth" aria-labelledby="profile-tab-auth" hidden={activeTab !== 'auth'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-auth`} aria-labelledby={`${tabsId}-tab-auth`} hidden={activeTab !== 'auth'} tabIndex={0}>
             {activeTab === 'auth' && (
               <Stack spacing={2.5}>
                 <Box component="form" sx={sectionSx} onSubmit={handleChangeEmail}>
@@ -1055,14 +1056,14 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
               </Stack>
             )}
           </Box>
-          <Box role="tabpanel" id="profile-panel-notifications" aria-labelledby="profile-tab-notifications" hidden={activeTab !== 'notifications'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-notifications`} aria-labelledby={`${tabsId}-tab-notifications`} hidden={activeTab !== 'notifications'} tabIndex={0}>
             {activeTab === 'notifications' && (
               <Box sx={sectionSx}>
                 <NotificationSettings />
               </Box>
             )}
           </Box>
-          <Box role="tabpanel" id="profile-panel-advanced" aria-labelledby="profile-tab-advanced" hidden={activeTab !== 'advanced'} tabIndex={0}>
+          <Box role="tabpanel" id={`${tabsId}-panel-advanced`} aria-labelledby={`${tabsId}-tab-advanced`} hidden={activeTab !== 'advanced'} tabIndex={0}>
             {activeTab === 'advanced' && (
               <Stack spacing={2.5}>
                 <Box sx={sectionSx}>

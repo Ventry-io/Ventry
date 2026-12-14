@@ -28,7 +28,7 @@ describe("event page image uploads", () => {
   it("preserves an animated GIF and creates a still JPEG for reduced motion", async () => {
     const header = "47494638396101000100800000000000ffffff";
     const frame = "21f904000a0000002c0000000001000100000202440100";
-    const gif = Buffer.from(header + frame + frame.replace("024401", "024c01") + "3b", "hex");
+    const gif = Buffer.from(`${header}${frame}${frame.replace("024401", "024c01")}3b`, "hex");
     const response = await POST(request(new Blob([gif], { type: "image/gif" }), "42"));
     expect(response.status).toBe(200);
     expect(mocks.access).toHaveBeenCalledWith(42, expect.any(Headers), undefined, true);

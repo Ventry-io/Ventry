@@ -21,6 +21,7 @@ vi.mock("@/lib/community/server", () => ({
   buildMentionMapForPosts: vi.fn(() => Promise.resolve(new Map([["u1", { id: "u1", name: "Alice" }]]))),
   refreshCommunityPostsProfilePictures: vi.fn(() => Promise.resolve()),
   communityOrganizerIds: vi.fn(() => Promise.resolve(new Set())),
+  withFreshImageUrls: vi.fn(async (views: unknown[]) => views),
 }));
 
 import * as postsRoute from "./route";

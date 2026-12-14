@@ -91,7 +91,7 @@ describe('Verified email changes', () => {
     });
     expect(response.status).toBe(200);
     const mail = sendMailMock.mock.calls.find(([, subject]) => subject === 'Verify Your Email Address - Ventry');
-    const link = new URL(mail![2]);
+    const link = new URL(mail?.[2] ?? "");
     expect(link.searchParams.get('callbackURL')).toBe('/events/42/register');
     const verified = await auth.handler(new Request(link));
     expect(verified.headers.get('location')).toBe('/events/42/register');
@@ -220,7 +220,7 @@ describe('Unlinking accounts', () => {
     expect(sendMailMock).toHaveBeenCalledWith('alice@example.com', 'Reset Your Password', expect.any(String));
     const verification = db.verification.find(row => String(row.identifier).startsWith('reset-password:'));
     expect(verification).toBeDefined();
-    const token = String(verification!.identifier).slice('reset-password:'.length);
+    const token = String(verification?.identifier).slice('reset-password:'.length);
     await auth.api.resetPassword({ body: { token, newPassword: 'New-test-password-123!' } });
     const login = await auth.api.signInEmail({
       body: { email: 'alice@example.com', password: 'New-test-password-123!' }, asResponse: true,

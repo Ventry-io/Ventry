@@ -12,7 +12,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ even
 
   const { eventId: eventIdStr } = await params;
   const eventId = parseInt(eventIdStr, 10);
-  if (isNaN(eventId)) {
+  if (Number.isNaN(eventId)) {
     return NextResponse.json({ error: "Invalid event ID" }, { status: 400 });
   }
 
@@ -56,8 +56,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ even
   });
 
   return NextResponse.json({
-    users: users
-      .filter(u => u.username)
-      .map(u => ({ id: u.id, username: u.username!, name: u.name || u.username! })),
+    users: users.flatMap(({ id, username, name }) => username ? [{ id, username, name: name || username }] : []),
   });
 }

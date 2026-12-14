@@ -219,7 +219,7 @@ export default function CommunityModerationPanel({
     }
   };
 
-  const PostActions = ({ post }: { post: CommunityPostView }) => {
+  const renderPostActions = (post: CommunityPostView) => {
     const busy = actionLoading === post.id;
     return (
       <Stack direction="row" spacing={0.5}>
@@ -327,7 +327,7 @@ export default function CommunityModerationPanel({
               onBulkReject={openBulkRejectDialog}
               onBulkRemove={() => void bulkModerate("remove")}
               onRefresh={() => void fetchPosts()}
-              PostActions={PostActions}
+              renderPostActions={renderPostActions}
               showStatusBadge={false}
             />
           )}
@@ -360,7 +360,7 @@ export default function CommunityModerationPanel({
                 onBulkReject={openBulkRejectDialog}
                 onBulkRemove={() => void bulkModerate("remove")}
                 onRefresh={() => void fetchPosts()}
-                PostActions={PostActions}
+                renderPostActions={renderPostActions}
                 showStatusBadge
               />
             </Box>
@@ -378,7 +378,7 @@ export default function CommunityModerationPanel({
               onBulkReject={openBulkRejectDialog}
               onBulkRemove={() => void bulkModerate("remove")}
               onRefresh={() => void fetchPosts()}
-              PostActions={PostActions}
+              renderPostActions={renderPostActions}
               showStatusBadge={false}
             />
           )}
@@ -433,7 +433,7 @@ function PostList({
   onBulkReject,
   onBulkRemove,
   onRefresh,
-  PostActions,
+  renderPostActions,
   showStatusBadge,
 }: {
   posts: CommunityPostView[];
@@ -446,7 +446,7 @@ function PostList({
   onBulkReject: () => void;
   onBulkRemove: () => void;
   onRefresh: () => void;
-  PostActions: React.ComponentType<{ post: CommunityPostView }>;
+  renderPostActions: (post: CommunityPostView) => React.ReactNode;
   showStatusBadge: boolean;
 }) {
   if (loading) {
@@ -500,7 +500,7 @@ function PostList({
               post={post}
               selected={selectedIds.has(post.id)}
               onToggleSelect={() => onToggleSelect(post.id)}
-              PostActions={PostActions}
+              renderPostActions={renderPostActions}
               showStatusBadge={showStatusBadge}
             />
           ))}
@@ -514,13 +514,13 @@ function PostRow({
   post,
   selected,
   onToggleSelect,
-  PostActions,
+  renderPostActions,
   showStatusBadge,
 }: {
   post: CommunityPostView;
   selected: boolean;
   onToggleSelect: () => void;
-  PostActions: React.ComponentType<{ post: CommunityPostView }>;
+  renderPostActions: (post: CommunityPostView) => React.ReactNode;
   showStatusBadge: boolean;
 }) {
   return (
@@ -583,7 +583,7 @@ function PostRow({
             </Typography>
           )}
           <Box mt={0.5} onClick={e => e.stopPropagation()}>
-            <PostActions post={post} />
+            {renderPostActions(post)}
           </Box>
         </Box>
       </Stack>

@@ -145,6 +145,31 @@ export function storageObjectFromUrl(value: string) {
     }
 }
 
+export const COMMUNITY_IMAGE_URL_TTL = 24 * 60 * 60;
+
+/** Maps stored community image URLs to fresh short-lived ones; foreign URLs and failed signings are left out. */
+export async function freshCommunityImageUrls(urls: string[]) {
+    const bucket = getBucketName("profile");
+    const pathByUrl = new Map(urls.flatMap((url) => {
+        const object = storageObjectFromUrl(url);
+        return object && object.bucket === bucket && object.path.startsWith("community/") ? [[url, object.path] as const] : [];
+    }));
+    if (pathByUrl.size === 0) return new Map<string, string>();
+
+    const { data, error } = await getSupabaseClient().storage.from(bucket)
+        .createSignedUrls([...new Set(pathByUrl.values())], COMMUNITY_IMAGE_URL_TTL)
+        .catch((error: unknown) => ({ data: null, error: error instanceof Error ? error : new Error(String(error)) }));
+    if (error) {
+        console.error("Could not refresh community image URLs:", error.message);
+        return new Map<string, string>();
+    }
+    const signedByPath = new Map(data.flatMap(({ path, signedUrl }) => path && signedUrl ? [[path, signedUrl] as const] : []));
+    return new Map([...pathByUrl].flatMap(([url, path]) => {
+        const signedUrl = signedByPath.get(path);
+        return signedUrl ? [[url, signedUrl] as const] : [];
+    }));
+}
+
 /**
  * Removes the stored files of a deleted event: its events/<id>/ folders in both buckets, its community
  * images and a banner still in the creator's drafts folder. Files from before the event-scoped layout

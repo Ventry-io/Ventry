@@ -80,7 +80,7 @@ describe("POST /api/auth/complete-profile - username handling", () => {
 
   it("preserves the event registration destination when requesting booking details", async () => {
     const res = await profileCompletion(new NextRequest("https://local.dev:3443/events/42/register?ticket=basic", { headers: { cookie: "__Secure-VENTRY.session_token=test" } }));
-    const destination = new URL(res.headers.get("location")!);
+    const destination = new URL(res.headers.get("location") ?? "");
     expect(destination.pathname).toBe("/complete-profile");
     expect(destination.searchParams.get("intent")).toBe("billing");
     expect(destination.searchParams.get("callbackUrl")).toBe("/events/42/register?ticket=basic");
@@ -95,7 +95,7 @@ describe("POST /api/auth/complete-profile - username handling", () => {
   it("requests billing details even when the check-in name is already present", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ legalName: "Jane Doe" });
     const res = await profileCompletion(new NextRequest("https://local.dev:3443/events/42/register", { headers: { cookie: "VENTRY.session_token=test" } }));
-    expect(new URL(res.headers.get("location")!).searchParams.get("intent")).toBe("billing");
+    expect(new URL(res.headers.get("location") ?? "").searchParams.get("intent")).toBe("billing");
   });
 
   it("lets attendees finish without collecting legal or address details", async () => {

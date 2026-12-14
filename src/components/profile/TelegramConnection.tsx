@@ -90,7 +90,7 @@ export default function TelegramConnection() {
         Connect your Telegram account through our bot to verify it and receive event updates from organizers as direct messages.
       </Typography>
       <Typography variant="caption" component="p" color="text.secondary" sx={{ mb: 2 }}>
-        Optionally, if you don't want a Telegram integration and just want to share your socials, enter your username above.
+        Optionally, if you don&apos;t want a Telegram integration and just want to share your socials, enter your username above.
       </Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 

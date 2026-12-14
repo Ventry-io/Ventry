@@ -48,6 +48,7 @@ export function matchesBadgeConditions(conditions: BadgeCondition[] | undefined,
         return Number.isFinite(left) && Number.isFinite(right) &&
           (condition.operator === "greaterThan" ? left > right : left < right);
       }
+      default: return false;
     }
   });
 }

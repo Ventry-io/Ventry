@@ -3,6 +3,7 @@ import { CommunityFeedbackType, CommunityPostType, ModerationAction, PostStatus 
 import { prisma } from "@/lib/prisma/prisma";
 import { checkEventAdminAuth } from "@/lib/auth/admin";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
+import { freshCommunityImageUrls } from "@/lib/supabase";
 import type { CommunityCommentView } from "@/components/events/community/types";
 
 export const COMMUNITY_REACTIONS = ["LIKE", "LOVE", "CELEBRATE", "HELPFUL"] as const;
@@ -416,6 +417,21 @@ export async function refreshCommunityPostsProfilePictures(posts: CommunityPostW
 
 export async function refreshCommunityCommentsProfilePictures(comments: CommunityCommentWithInclude[]) {
   await refreshCommunityAuthorsProfilePictures(comments.map(comment => comment.author));
+}
+
+type ImageView = { imageUrls: string[]; comments?: ImageView[] };
+
+/** Swaps the stored image URLs of serialized posts and comments for short-lived ones (#179). */
+export async function withFreshImageUrls<View extends ImageView>(views: View[]): Promise<View[]> {
+  const stored = views.flatMap(view => [...view.imageUrls, ...(view.comments ?? []).flatMap(comment => comment.imageUrls)]);
+  const fresh = stored.length > 0 ? await freshCommunityImageUrls(stored) : new Map<string, string>();
+  if (fresh.size === 0) return views;
+  const swap = <V extends ImageView>(view: V): V => ({
+    ...view,
+    imageUrls: view.imageUrls.map(url => fresh.get(url) ?? url),
+    ...(view.comments && { comments: view.comments.map(swap) }),
+  });
+  return views.map(swap);
 }
 
 export function serializeCommunityComment(

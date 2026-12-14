@@ -4,6 +4,9 @@ import { prisma } from "@/lib/prisma/prisma";
 /** Payment.amount is still a Float in EUR. ponytail: switch the column to integer cents and drop this rounding. */
 export const toMinorUnits = (amount: number) => Math.round(amount * 100);
 
+/** Rounds a summed amount to whole cents, so float drift never reaches the database. */
+export const toMoney = (amount: number) => toMinorUnits(amount) / 100;
+
 export type ConfirmResult = "confirmed" | "already_completed" | "rejected";
 
 /**

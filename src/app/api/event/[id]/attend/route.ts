@@ -8,6 +8,7 @@ import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
 import { registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
+import { toMoney } from "@/lib/payments/confirm";
 
 const availabilityEventInclude = {
     products: {
@@ -222,7 +223,7 @@ export async function POST(
             event.endDate
         );
         const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
-        totalAmount += stay.fee;
+        totalAmount = toMoney(totalAmount + stay.fee);
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);

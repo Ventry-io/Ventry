@@ -51,9 +51,12 @@ export async function POST(req: NextRequest) {
 
     // One live intent per payment: cancel the previous one so a stale, cheaper intent cannot be paid (#180).
     // An intent that already took (or is taking) money must stay stored, or its webhook no longer matches.
+    // Payments opened before ids were stored have none: find their intents by metadata (ids are cuids, safe to quote).
     const previousIntentId = payment.stripePaymentIntentId;
-    if (previousIntentId) {
-      const previous = await stripe.paymentIntents.retrieve(previousIntentId);
+    const previousIntents = previousIntentId
+      ? [await stripe.paymentIntents.retrieve(previousIntentId)]
+      : (await stripe.paymentIntents.search({ query: `metadata['paymentId']:'${payment.id}'`, limit: 100 })).data;
+    for (const previous of previousIntents) {
       if (previous.status === "succeeded") {
         await confirmPaymentFromIntent(previous);
         return NextResponse.json({ error: "Payment already completed" }, { status: 409 });
@@ -61,12 +64,13 @@ export async function POST(req: NextRequest) {
       if (previous.status === "processing" || previous.status === "requires_capture") {
         return NextResponse.json({ error: "Payment is still processing" }, { status: 409 });
       }
-      if (previous.status !== "canceled") {
-        await stripe.paymentIntents.cancel(previousIntentId).catch(async (error) => {
-          // A parallel request may have cancelled it first; anything else (e.g. it just succeeded) must stop here.
-          if ((await stripe.paymentIntents.retrieve(previousIntentId)).status !== "canceled") throw error;
-        });
-      }
+    }
+    for (const previous of previousIntents) {
+      if (previous.status === "canceled") continue;
+      await stripe.paymentIntents.cancel(previous.id).catch(async (error) => {
+        // A parallel request may have cancelled it first; anything else (e.g. it just succeeded) must stop here.
+        if ((await stripe.paymentIntents.retrieve(previous.id)).status !== "canceled") throw error;
+      });
     }
 
     const eventOwnerStripeId = payment.registration.event.owner?.stripeConnectId;

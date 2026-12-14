@@ -19,6 +19,7 @@ vi.mock("@/lib/stripe", () => ({
     paymentIntents: {
       create: vi.fn(),
       retrieve: vi.fn(),
+      search: vi.fn(),
       cancel: vi.fn().mockResolvedValue({}),
     },
   },
@@ -48,6 +49,7 @@ const mockedCreateIntent = stripe.paymentIntents.create as unknown as ReturnType
 const mockedShouldApplyFee = shouldApplyPlatformFeeForEvent as unknown as ReturnType<typeof vi.fn>;
 const mockedRetrieve = stripe.paymentIntents.retrieve as unknown as ReturnType<typeof vi.fn>;
 const mockedUpdateMany = prisma.payment.updateMany as unknown as ReturnType<typeof vi.fn>;
+const mockedSearch = stripe.paymentIntents.search as unknown as ReturnType<typeof vi.fn>;
 
 const pendingPayment = {
   id: "payment-1", amountCents: 4999, paymentStatus: "PENDING", stripePaymentIntentId: "pi_old", currency: "EUR",
@@ -67,6 +69,7 @@ describe("App Router: /api/payment/create-intent", () => {
     (stripe.paymentIntents.cancel as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({});
     mockedRetrieve.mockResolvedValue({ id: "pi_old", status: "requires_payment_method" });
     mockedUpdateMany.mockResolvedValue({ count: 1 });
+    mockedSearch.mockResolvedValue({ data: [] });
   });
 
   afterEach(() => {
@@ -284,5 +287,27 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedUpdateMany.mockResolvedValue({ count: 0 });
     expect((await post()).status).toBe(409);
     expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_late");
+  });
+  it("finds and cancels intents of a payment opened before ids were stored", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockedFindPayment.mockResolvedValue({ ...pendingPayment, stripePaymentIntentId: null });
+    mockedSearch.mockResolvedValue({ data: [{ id: "pi_legacy", status: "requires_payment_method" }, { id: "pi_gone", status: "canceled" }] });
+    mockedCreateIntent.mockResolvedValue({ id: "pi_new", client_secret: "secret" });
+    expect((await post()).status).toBe(200);
+    expect(mockedSearch).toHaveBeenCalledWith(expect.objectContaining({ query: "metadata['paymentId']:'payment-1'" }));
+    expect(stripe.paymentIntents.cancel).toHaveBeenCalledTimes(1);
+    expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_legacy");
+    expect(mockedUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ stripePaymentIntentId: null }) }));
+  });
+
+  it("confirms a legacy intent that was already paid instead of opening a new one", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockedFindPayment.mockResolvedValue({ ...pendingPayment, stripePaymentIntentId: null });
+    const paid = { id: "pi_legacy", status: "succeeded" };
+    mockedSearch.mockResolvedValue({ data: [{ id: "pi_open", status: "requires_payment_method" }, paid] });
+    expect((await post()).status).toBe(409);
+    expect(confirmPaymentFromIntent).toHaveBeenCalledWith(paid);
+    expect(stripe.paymentIntents.cancel).not.toHaveBeenCalled();
+    expect(mockedCreateIntent).not.toHaveBeenCalled();
   });
 });

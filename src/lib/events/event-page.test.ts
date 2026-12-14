@@ -23,6 +23,9 @@ describe("ticket prices", () => {
   it.each([null, undefined, "", " ", false, []])("does not coerce missing or invalid ticket prices to zero: %j", price => {
     expect(ProductSchema.safeParse({ name: "Admission", type: "TICKET", price }).success).toBe(false);
   });
+  it.each([[999_999.99, true], [1_000_000, false], [30_000_000, false]])("caps a price at what the cents column and Stripe accept: %d", (price, valid) => {
+    expect(ProductSchema.safeParse({ name: "Admission", type: "TICKET", price }).success).toBe(valid);
+  });
 });
 
 describe("event pages", () => {

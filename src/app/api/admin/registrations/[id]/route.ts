@@ -10,7 +10,7 @@ import { cancelRegistrationAndReleaseCapacity, syncReleasedProductStocks } from 
 import { createNotification } from "@/lib/notifications";
 import { type RoomNotice, sendNotices } from "@/lib/rooms/common";
 import { registrationPreferencesSchema } from "@/lib/events/registration-selection";
-import { centsToEuros } from "@/lib/money";
+import { centsToEuros, MAX_PRICE_CENTS } from "@/lib/money";
 import { z } from "zod";
 
 type FinanceAction = "NONE" | "UPCHARGE_REQUIRED" | "MANUAL_REFUND_RECOMMENDED";
@@ -89,7 +89,7 @@ export async function PATCH(
         if (paymentStatus !== undefined && !["PENDING", "COMPLETED", "FAILED", "REFUNDED"].includes(paymentStatus)) {
             return NextResponse.json({ error: "Invalid payment status" }, { status: 400 });
         }
-        if (paymentAmountCents !== undefined && !(Number.isSafeInteger(paymentAmountCents) && paymentAmountCents >= 0)) {
+        if (paymentAmountCents !== undefined && !(Number.isSafeInteger(paymentAmountCents) && paymentAmountCents >= 0 && paymentAmountCents <= MAX_PRICE_CENTS)) {
             return NextResponse.json({ error: "Invalid payment amount" }, { status: 400 });
         }
 

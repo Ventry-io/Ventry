@@ -48,6 +48,11 @@ async function handleStart(bot: Bot, chat: Chat, from: User, code: string | unde
   if (owner && owner.userId !== userId) {
     return reply(bot, chat.id, "This Telegram account is already connected to another Ventry account. Disconnect it there first.");
   }
+  // An organization bot's owner can read and redeem its codes, so they open a chat but never prove an identity for sign-in.
+  if (bot.organizationId) {
+    await savePrivateChat(bot, chat, userId);
+    return reply(bot, chat.id, "You'll receive this organizer's event updates here. Send /stop to pause them.");
+  }
   const profile = { telegramId, username: from.username ?? null, firstName: from.first_name ?? null };
   await prisma.$transaction([
     prisma.telegramAccount.upsert({ where: { userId }, create: { userId, ...profile }, update: profile }),

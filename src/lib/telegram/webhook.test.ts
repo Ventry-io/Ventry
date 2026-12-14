@@ -49,6 +49,20 @@ describe("handleUpdate /start", () => {
     expect(lastReply()).toMatch(/now connected/);
   });
 
+  it("only opens a chat for a code redeemed on an organization bot, whose owner could have read it", async () => {
+    m.consume.mockResolvedValue("user-1");
+    await handleUpdate({ ...bot, key: "bot-1", telegramId: 77n, organizationId: "org-1" }, dm("/start code"));
+    expect(m.consume).toHaveBeenCalledWith("code", "bot-1");
+    expect(m.account.upsert).not.toHaveBeenCalled();
+    expect(m.authAccount.deleteMany).not.toHaveBeenCalled();
+    expect(m.chat.deleteMany).not.toHaveBeenCalled();
+    expect(m.chat.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { botId_chatId: { botId: 77n, chatId: 1001n } },
+      create: expect.objectContaining({ type: "PRIVATE", userId: "user-1", canPost: true }),
+    }));
+    expect(lastReply()).toMatch(/this organizer's event updates/);
+  });
+
   it("refuses a Telegram account that belongs to another user", async () => {
     m.consume.mockResolvedValue("user-1");
     m.account.findUnique.mockResolvedValue({ userId: "user-2" });

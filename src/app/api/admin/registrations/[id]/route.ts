@@ -123,17 +123,22 @@ export async function PATCH(
         }
 
         // Changing the ticket rewrites the pending payment, so it is a finance change too.
-        const ticketChange = typeof preferences?.productId === "string" &&
-            preferences.productId !== current.registrationItems.find(item => isTicketProduct(item.product))?.productId;
+        // Same derivation as the edit form: booked item first, stored preference as fallback (waitlisted).
+        const previousPreferences = (current.preferences ?? {}) as Record<string, unknown>;
+        const currentTicketId = current.registrationItems.find(item => isTicketProduct(item.product))?.productId ?? previousPreferences.productId;
+        const ticketChange = typeof preferences?.productId === "string" && preferences.productId !== currentTicketId;
         if (ticketChange) {
           const financeAuth = await checkEventAdminAuth(current.eventId, "STRIPE_FINANCES", req.headers, true);
           if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
         }
 
         // Hotel nights cost money and are hotel staff's call: stay changes need HOTEL_MANAGEMENT (rule 16).
-        const previousPreferences = (current.preferences ?? {}) as Record<string, unknown>;
+        const currentStay: Record<string, unknown> = {
+            ...previousPreferences,
+            accommodationId: current.registrationItems.find(item => item.product.type === "ACCOMMODATION")?.productId ?? previousPreferences.accommodationId,
+        };
         const stayChange = preferences && (["needsHotel", "earlyArrival", "lateDeparture", "accommodationId"] as const)
-            .some((key) => (preferences[key] ?? null) !== (previousPreferences[key] ?? null));
+            .some((key) => (preferences[key] ?? null) !== (currentStay[key] ?? null));
         if (stayChange) {
           const hotelAuth = await checkEventAdminAuth(current.eventId, "HOTEL_MANAGEMENT", req.headers, true);
           if (!hotelAuth.authorized) return forbiddenResponse(hotelAuth.error);
@@ -225,7 +230,7 @@ export async function PATCH(
             if (isCancellingRegistration) {
                 releasedProductIds = await cancelRegistrationAndReleaseCapacity(tx, id, roomNotices);
             } else {
-                if (requestedTicketId && requestedTicketId !== currentTicketItem?.productId) {
+                if (ticketChange && requestedTicketId) {
                     const nextTicketProduct = current.event.products.find((product) => product.id === requestedTicketId);
                     if (!nextTicketProduct || !isTicketProduct(nextTicketProduct)) {
                         throw new Error("Selected badge tier is invalid");
@@ -411,17 +416,18 @@ export async function PATCH(
                 }
             });
 
-            if (paymentStatus || paymentAmountCents !== undefined) {
-                const latestPayment = updatedReg.payments[0];
-                if (latestPayment) {
-                    await tx.payment.update({
-                        where: { id: latestPayment.id },
-                        data: {
-                            ...(paymentStatus && { paymentStatus }),
-                            ...(paymentAmountCents !== undefined && { amountCents: paymentAmountCents })
-                        }
-                    });
-                }
+            // The form always echoes the payment it loaded: apply only real edits, and only to that payment,
+            // never to an upcharge this transaction just created.
+            const manualStatus = paymentStatus !== undefined && paymentStatus !== currentPayment?.paymentStatus;
+            const manualAmount = paymentAmountCents !== undefined && paymentAmountCents !== currentPayment?.amountCents;
+            if (currentPayment && (manualStatus || manualAmount)) {
+                await tx.payment.updateMany({
+                    where: { id: currentPayment.id },
+                    data: {
+                        ...(manualStatus && { paymentStatus }),
+                        ...(manualAmount && { amountCents: paymentAmountCents })
+                    }
+                });
             }
 
             // Create history record

@@ -243,7 +243,8 @@ export async function POST(
             event.endDate
         );
         const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
-        totalCents += stay.feeCents;
+        // Stay fees belong to the room: a waitlisted room adds none until it is confirmed.
+        if (stay.accommodationId && confirmedProductIds.includes(stay.accommodationId)) totalCents += stay.feeCents;
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);

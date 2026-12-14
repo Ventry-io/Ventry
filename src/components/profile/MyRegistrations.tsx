@@ -26,6 +26,7 @@ import {
 import Link from 'next/link';
 import QRCode from 'react-qr-code';
 import { formatTicketQrPayload } from '@/lib/tickets/qr';
+import { centsToEuros } from '@/lib/money';
 
 interface Registration {
   id: string;
@@ -44,7 +45,7 @@ interface Registration {
     } | null;
   };
   payments: Array<{
-    amount: number;
+    amountCents: number;
     currency: string;
     paymentStatus: string;
   }>;
@@ -206,8 +207,8 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                       {reg.payments.length > 0 ? (
                         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                           {reg.payments.map((p) => (
-                            <Box key={`${p.amount}-${p.currency}-${p.paymentStatus}`}>
-                              <Typography variant="h6">{p.amount}{p.currency}</Typography>
+                            <Box key={`${p.amountCents}-${p.currency}-${p.paymentStatus}`}>
+                              <Typography variant="h6">{centsToEuros(p.amountCents)}{p.currency}</Typography>
                               <Chip
                                 label={p.paymentStatus}
                                 size="small"

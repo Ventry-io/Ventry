@@ -27,6 +27,7 @@ import {
 import { Delete, Add, Save, CloudUpload, Error as ErrorIcon } from "@mui/icons-material";
 import { adminCreateEventSchema, type AdminCreateEventInput } from "@/types/schemas/event/admin";
 import type { Product as EventProduct } from "@/types/schemas/event/base";
+import { centsToEuros, eurosToCents } from "@/lib/money";
 import ImageCropper from "@/components/profile/ImageCropper";
 import Image from "next/image";
 import ScheduleCalendarBuilder, { type ScheduleItem } from "./ScheduleCalendarBuilder";
@@ -152,7 +153,7 @@ function toSerializedProducts(products: EventFormProduct[]): SerializedProduct[]
   return products.map(product => ({
     id: product.id || createDraftId("product"),
     name: product.name,
-    price: Number(product.price || 0),
+    priceCents: eurosToCents(Number(product.price || 0)),
     description: product.description || null,
     type: product.type,
     capacity: product.capacity ?? null,
@@ -191,8 +192,10 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const initialProducts: EventFormProduct[] = ((initialData?.products as EventProduct[]) || []).map(product => ({
+  const storedProducts = (initialData?.products as (EventProduct & { priceCents: number })[]) || [];
+  const initialProducts: EventFormProduct[] = storedProducts.map(product => ({
     ...product,
+    price: centsToEuros(product.priceCents),
     id: product.id || createDraftId("product"),
   }));
   const initialSerializedProducts = toSerializedProducts(initialProducts);

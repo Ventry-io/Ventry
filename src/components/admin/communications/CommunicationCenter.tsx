@@ -89,7 +89,7 @@ export default function CommunicationCenter({
   const [hasAccommodation, setHasAccommodation] = useState(false);
   const [withoutRoomAssignment, setWithoutRoomAssignment] = useState(false);
   const [scheduledAt, setScheduledAt] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [previewState, setPreviewState] = useState<{ key: string; value: Preview } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -97,6 +97,9 @@ export default function CommunicationCenter({
   const [message, setMessage] = useState<{ severity: "success" | "error"; text: string } | null>(null);
 
   const filter = { statuses, productIds, pendingPayment, hasAccommodation, withoutRoomAssignment };
+  // A preview only counts for the audience and content it was computed for.
+  const previewKey = JSON.stringify([category, subject, body, filter]);
+  const preview = previewState?.key === previewKey ? previewState.value : null;
 
   const call = useCallback(async (url: string, method: string, payload?: unknown) => {
     const res = await fetch(url, {
@@ -113,11 +116,13 @@ export default function CommunicationCenter({
     return data;
   }, []);
 
-  const loadHistory = useCallback(async () => {
-    const [history, tpl] = await Promise.all([call(`${base}/campaigns`, "GET"), call(`${base}/templates`, "GET")]);
-    setCampaigns(history.campaigns);
-    setTemplates(tpl.templates);
-  }, [base, call]);
+  const loadHistory = useCallback(
+    () => Promise.all([call(`${base}/campaigns`, "GET"), call(`${base}/templates`, "GET")]).then(([history, tpl]) => {
+      setCampaigns(history.campaigns);
+      setTemplates(tpl.templates);
+    }),
+    [base, call],
+  );
 
   useEffect(() => {
     loadHistory().catch((e: Error) => setMessage({ severity: "error", text: e.message }));
@@ -146,7 +151,7 @@ export default function CommunicationCenter({
 
   const refreshPreview = () =>
     run(async () => {
-      setPreview(await call(`${base}/preview`, "POST", { category, filter, subject, body }));
+      setPreviewState({ key: previewKey, value: await call(`${base}/preview`, "POST", { category, filter, subject, body }) });
       return undefined;
     });
 
@@ -164,17 +169,13 @@ export default function CommunicationCenter({
         confirm: true,
       });
       setConfirmOpen(false);
-      setPreview(null);
+      setPreviewState(null);
       await loadHistory();
       return scheduledAt ? "Message scheduled." : "Message queued for delivery.";
     });
 
   const toggle = (list: string[], value: string, set: (next: string[]) => void) =>
     set(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
-
-  // Any change to the audience or content invalidates the confirmed preview.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset trigger only
-  useEffect(() => setPreview(null), [category, subject, body, statuses, productIds, pendingPayment, hasAccommodation, withoutRoomAssignment]);
 
   return (
     <Stack spacing={3}>

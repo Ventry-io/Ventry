@@ -27,6 +27,7 @@ vi.mock("next/server", async (importOriginal) => ({
   connection: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@giphy/js-fetch-api", () => ({
+  // biome-ignore lint/complexity/useArrowFunction: the route calls this with new
   GiphyFetch: vi.fn(function () { return { trending: checks.giphy, search: giphySearch }; }),
 }));
 vi.mock("@supabase/supabase-js", () => ({
@@ -57,7 +58,7 @@ describe("GET /api/health", () => {
     vi.stubEnv("SUPABASE_BUCKET_ID", "profile-test");
     vi.stubEnv("SUPABASE_BANNERS_BUCKET_ID", "");
     vi.spyOn(console, "error").mockImplementation(() => {});
-    Object.values(checks).forEach((check) => check.mockReset().mockResolvedValue(true));
+    for (const check of Object.values(checks)) check.mockReset().mockResolvedValue(true);
     checks.supabase.mockResolvedValue({ error: null });
     checks.telegram.mockResolvedValue({ id: 12345, username: "ventrytestbot" });
     getSession.mockReset().mockResolvedValue({ user: { id: "user-1" } });

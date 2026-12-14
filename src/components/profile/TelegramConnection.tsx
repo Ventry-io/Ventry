@@ -19,13 +19,12 @@ export default function TelegramConnection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/user/telegram");
+  const load = useCallback(() => fetch("/api/user/telegram").then(async (response) => {
     if (!response.ok) throw new Error("Could not load Telegram status.");
     const next = (await response.json()) as Status;
     setStatus(next);
     return next;
-  }, []);
+  }), []);
 
   useEffect(() => {
     load().catch((err: Error) => setError(err.message));
@@ -90,7 +89,7 @@ export default function TelegramConnection() {
         Connect your Telegram account through our bot to verify it and receive event updates from organizers as direct messages.
       </Typography>
       <Typography variant="caption" component="p" color="text.secondary" sx={{ mb: 2 }}>
-        Optionally, if you don't want a Telegram integration and just want to share your socials, enter your username above.
+        Optionally, if you don&apos;t want a Telegram integration and just want to share your socials, enter your username above.
       </Typography>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 

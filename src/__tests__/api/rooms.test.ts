@@ -67,8 +67,8 @@ const stayContext = (cutoff: Date | null = null) => ({
     ],
   },
   products: [
-    { id: "double", name: "Double", price: 100, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
-    { id: "single", name: "Single", price: 80, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
+    { id: "double", name: "Double", priceCents: 10000, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
+    { id: "single", name: "Single", priceCents: 8000, description: null, type: "ACCOMMODATION", capacity: 10, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
   ],
 });
 const roomBooking = [{ productId: "double", product: { type: "ACCOMMODATION" } }];
@@ -268,7 +268,7 @@ describe("roommate invitations", () => {
     expect((await unconfirmed.json()).error).toMatch(/release/);
     expect(p.roomGroupMember.create).not.toHaveBeenCalled();
 
-    p.registrationItem.findMany.mockResolvedValue([{ id: "item-room", productId: "double", priceAtBooking: 90, product: { name: "Double", capacity: 10 } }]);
+    p.registrationItem.findMany.mockResolvedValue([{ id: "item-room", productId: "double", priceAtBookingCents: 9000, product: { name: "Double", capacity: 10 } }]);
     p.registration.findUniqueOrThrow.mockResolvedValue({ preferences: { productIds: ["ticket", "double"], accommodationId: "double" } });
     const accepted = await respond(req("/x", { action: "accept", releaseOwnRoom: true }), tokenParams());
     expect(accepted.status).toBe(200);

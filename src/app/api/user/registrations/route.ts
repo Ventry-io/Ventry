@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
                 },
                 payments: {
                     select: {
-                        amount: true,
+                        amountCents: true,
                         currency: true,
                         paymentStatus: true
                     }

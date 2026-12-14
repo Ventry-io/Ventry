@@ -1,4 +1,3 @@
-import { APIError } from "better-auth/api";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/prisma";
@@ -41,6 +40,9 @@ const schema = z
     { message: "Organization name and slug are required for organization accounts" },
   );
 
+const signUpResultSchema = z.object({ user: z.object({ id: z.string() }) });
+const signUpErrorSchema = z.object({ message: z.string() });
+
 export async function POST(req: NextRequest) {
   let body: unknown;
   try {
@@ -59,9 +61,6 @@ export async function POST(req: NextRequest) {
 
   const data = parsed.data;
 
-  // No email-exists check: a distinct 409 enumerated accounts (#191). better-auth answers a duplicate with
-  // a synthetic user (random id), the organizer setup below then fails and we return the same 201.
-  // Org slug uniqueness check
   if (data.organizerType === "ORGANIZATION" && data.orgSlug) {
     const slugTaken = await prisma.adminOrganization.findUnique({
       where: { slug: data.orgSlug },
@@ -72,35 +71,45 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Create user account via better-auth (handles password hashing + email verification)
-  let signUpResult: { user?: { id: string } } | null;
-  try {
-  signUpResult = await (auth.api.signUpEmail as any)({
-    body: {
-      email: data.email,
-      name: data.username,
-      password: data.password,
-      callbackURL: `/complete-profile?intent=organizer&callbackUrl=${encodeURIComponent(getCallbackPath(data.callbackURL))}`,
-      legalName: data.legalName,
-      addressLine1: data.addressLine1,
-      addressLine2: data.addressLine2 ?? null,
-      addressCity: data.addressCity,
-      addressState: data.addressState ?? null,
-      addressPostalCode: data.addressPostalCode,
-      addressCountry: data.addressCountry,
-    },
-    headers: req.headers,
-  }) as { user?: { id: string } } | null;
-  } catch (error) {
-    if (error instanceof APIError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
-    throw error;
+  // Through the HTTP handler, not auth.api: only the handler applies better-auth's rate limit (#191).
+  const headers = new Headers(req.headers);
+  headers.set("content-type", "application/json");
+  headers.delete("content-length");
+  const signUpResponse = await auth.handler(
+    new Request(new URL("/api/auth/sign-up/email", req.url), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        email: data.email,
+        name: data.username,
+        password: data.password,
+        callbackURL: `/complete-profile?intent=organizer&callbackUrl=${encodeURIComponent(getCallbackPath(data.callbackURL))}`,
+        legalName: data.legalName,
+        addressLine1: data.addressLine1,
+        addressLine2: data.addressLine2 ?? null,
+        addressCity: data.addressCity,
+        addressState: data.addressState ?? null,
+        addressPostalCode: data.addressPostalCode,
+        addressCountry: data.addressCountry,
+      }),
+    }),
+  );
+  const signUpBody: unknown = await signUpResponse.json().catch(() => null);
+
+  if (!signUpResponse.ok) {
+    const failure = signUpErrorSchema.safeParse(signUpBody);
+    return NextResponse.json(
+      { error: failure.success ? failure.data.message : "Account creation failed" },
+      { status: signUpResponse.status },
+    );
   }
 
-  if (!signUpResult?.user?.id) {
+  const signUp = signUpResultSchema.safeParse(signUpBody);
+  if (!signUp.success) {
     return NextResponse.json({ error: "Account creation failed" }, { status: 500 });
   }
 
-  const userId = signUpResult.user.id;
+  const userId = signUp.data.user.id;
 
   // Create admin profile + optionally organization in a single transaction
   try {
@@ -132,10 +141,8 @@ export async function POST(req: NextRequest) {
       }
     });
   } catch (error) {
-    // The account and verification email already exist. Resume setup after
-    // verification rather than asking the user to create the account again.
+    // Same body as success: an existing email gets a synthetic user id and always lands here (#191).
     console.error("Organizer setup deferred until email verification:", error);
-    return NextResponse.json({ success: true, organizerSetupPending: true }, { status: 201 });
   }
 
   return NextResponse.json({ success: true }, { status: 201 });

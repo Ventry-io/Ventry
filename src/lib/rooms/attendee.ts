@@ -16,6 +16,7 @@ import {
   roomTypeOf,
   type Tx,
 } from "@/lib/rooms/common";
+import { centsToEuros } from "@/lib/money";
 import { hotelForRoomType, mergeStays, occupancyOf, resolveMemberStay } from "@/lib/rooms/stay";
 
 export const INVITATION_TTL_MS = 72 * 60 * 60 * 1000;
@@ -389,7 +390,7 @@ export async function respondToInvitation(
 async function releaseOwnRoom(tx: Tx, registrationId: string, eventId: number, userId: string) {
   const items = await tx.registrationItem.findMany({
     where: { registrationId, product: { type: "ACCOMMODATION" } },
-    select: { id: true, productId: true, priceAtBooking: true, product: { select: { name: true, capacity: true } } },
+    select: { id: true, productId: true, priceAtBookingCents: true, product: { select: { name: true, capacity: true } } },
   });
   if (items.length === 0) return [];
 
@@ -401,7 +402,7 @@ async function releaseOwnRoom(tx: Tx, registrationId: string, eventId: number, u
   const released = new Set(items.map((item) => item.productId));
   await dropRoomPreferences(tx, registrationId, released);
 
-  const paid = items.reduce((sum, item) => sum + item.priceAtBooking, 0);
+  const paid = centsToEuros(items.reduce((sum, item) => sum + item.priceAtBookingCents, 0));
   await tx.registrationHistory.create({
     data: {
       registrationId,

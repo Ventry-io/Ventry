@@ -73,7 +73,7 @@ export async function loadStayContext(tx: Tx, eventId: number) {
         select: {
           id: true,
           name: true,
-          price: true,
+          priceCents: true,
           description: true,
           type: true,
           capacity: true,

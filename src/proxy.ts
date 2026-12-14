@@ -16,6 +16,9 @@ export async function proxy(req: NextRequest) {
     // Process liveness only; keep it free of middleware work and log noise.
     if (pathname === "/api/health/live") return res;
 
+    const crossOrigin = mws.sameOrigin.middleware(req);
+    if (crossOrigin) return crossOrigin;
+
     // Require private booking details before entering event registration.
     const profileCheck = await mws.profileCompletion.middleware(req);
     if (profileCheck && profileCheck.status !== 200) return profileCheck;

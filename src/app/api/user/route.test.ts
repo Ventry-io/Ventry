@@ -405,8 +405,20 @@ describe("App Router: /api/user DELETE", () => {
     expect(prismaMock.user.delete).not.toHaveBeenCalled();
   });
 
+  it("refuses to delete with a session older than 15 minutes", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" }, session: { createdAt: new Date(Date.now() - 16 * 60_000) } });
+
+    const response = await userRoute.DELETE(
+      deleteRequest("http://localhost/api/user?userId=user-1"),
+    );
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toMatch(/Sign in again/);
+    expect(prismaMock.user.delete).not.toHaveBeenCalled();
+  });
+
   it("deletes the user's own account", async () => {
-    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" }, session: { createdAt: new Date(Date.now() - 14 * 60_000) } });
     prismaMock.user.findUnique.mockResolvedValue({ id: "user-1" });
 
     const response = await userRoute.DELETE(

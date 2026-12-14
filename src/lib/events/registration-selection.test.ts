@@ -32,12 +32,12 @@ describe("registration selection (#197)", () => {
         },
       }] },
     };
-    const all = [{ id: "t", name: "T", price: 10, description: null, type: "TICKET", capacity: null, soldCount: 0 }, { id: "room", name: "R", price: 100, description: null, type: "ACCOMMODATION", capacity: null, soldCount: 0 }] as never;
+    const all = [{ id: "t", name: "T", priceCents: 1000, description: null, type: "TICKET", capacity: null, soldCount: 0 }, { id: "room", name: "R", priceCents: 10000, description: null, type: "ACCOMMODATION", capacity: null, soldCount: 0 }] as never;
     const want = { earlyArrival: true, lateDeparture: true };
-    expect(resolveStay([{ id: "t", type: "TICKET", price: 10 }, { id: "room", type: "ACCOMMODATION", price: 100 }], want, event, all))
-      .toEqual({ accommodationId: "room", earlyArrival: true, lateDeparture: false, fee: 25 });
+    expect(resolveStay([{ id: "t", type: "TICKET", priceCents: 1000 }, { id: "room", type: "ACCOMMODATION", priceCents: 10000 }], want, event, all))
+      .toEqual({ accommodationId: "room", earlyArrival: true, lateDeparture: false, feeCents: 2500 });
     // No room booked: flags are dropped instead of stored for free.
-    expect(resolveStay([{ id: "t", type: "TICKET", price: 10 }], want, event, all))
-      .toEqual({ accommodationId: undefined, earlyArrival: false, lateDeparture: false, fee: 0 });
+    expect(resolveStay([{ id: "t", type: "TICKET", priceCents: 1000 }], want, event, all))
+      .toEqual({ accommodationId: undefined, earlyArrival: false, lateDeparture: false, feeCents: 0 });
   });
 });

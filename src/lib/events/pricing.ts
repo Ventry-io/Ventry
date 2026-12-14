@@ -1,9 +1,11 @@
-type TicketProduct = { type?: string; price?: number | null };
+import { centsToEuros } from "@/lib/money";
+
+type TicketProduct = { type?: string; priceCents?: number | null };
 
 export function ticketPriceLabel(products: TicketProduct[], locale = "de"): string | null {
   const tickets = products.filter(product => product.type === "TICKET");
-  if (!tickets.length || tickets.some(ticket => typeof ticket.price !== "number" || !Number.isFinite(ticket.price) || ticket.price < 0)) return null;
-  const prices = tickets.map(ticket => ticket.price as number);
+  if (!tickets.length || tickets.some(ticket => typeof ticket.priceCents !== "number" || !Number.isFinite(ticket.priceCents) || ticket.priceCents < 0)) return null;
+  const prices = tickets.map(ticket => centsToEuros(ticket.priceCents as number));
   if (prices.every(price => price === 0)) return locale.startsWith("de") ? "Das Event ist free" : "This event is free";
   const format = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
   const min = Math.min(...prices);

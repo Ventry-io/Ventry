@@ -119,7 +119,7 @@ export const createCommunityCommentSchema = z
   .object({
     content: z.string().trim().max(2000).optional(),
     imageUrls: z.array(z.url({ protocol: /^https?$/ })).max(1).default([]),
-    gifUrl: z.url({ protocol: /^https?$/ }).optional(),
+    gifUrl: z.url({ protocol: /^https$/, hostname: /^(?:[\w-]+\.)*giphy\.com$/ }).optional(),
     mentionedUserIds: z.array(z.string().max(64)).max(20).default([]),
   })
   .refine(d => d.content?.trim() || d.imageUrls.length > 0 || d.gifUrl, {

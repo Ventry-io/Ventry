@@ -425,7 +425,7 @@ model RegistrationItem {
   id             String       @id @default(cuid())
   registrationId String
   productId      String
-  priceAtBooking Float
+  priceAtBookingCents Int
   createdAt      DateTime     @default(now())
   product        Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
   registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
@@ -468,7 +468,7 @@ model RegistrationCheckInLog {
 model Payment {
   id              String        @id @default(cuid())
   userId          String
-  amount          Float
+  amountCents     Int
   currency        String
   paymentStatus   PaymentStatus @default(PENDING)
   paymentProvider String?
@@ -508,7 +508,7 @@ model Product {
   id                String             @id @default(cuid())
   name              String
   description       String?
-  price             Float
+  priceCents        Int
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   eventId           Int

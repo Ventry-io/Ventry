@@ -11,9 +11,11 @@ import {
   loadCommunityEvent,
   refreshCommunityCommentsProfilePictures,
   serializeCommunityComment,
+  withFreshImageUrls,
   communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
+import { isCommunityUpload } from "@/lib/supabase";
 import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
 import { createCommunityCommentSchema, listCommunityCommentsSchema } from "@/types/schemas/community";
@@ -50,13 +52,13 @@ function escapeRegExp(value: string): string {
 // suggestion, so any plain `@username` still left in the content at submit
 // time must be resolved here too - it should always link up if the username
 // is real, not only when it happened to come from the dropdown.
-async function resolvePlainMentions(content: string): Promise<string> {
+async function resolvePlainMentions(content: string, eventId: number): Promise<string> {
   const withoutTokens = content.replace(/@\[\[[a-zA-Z0-9_-]+\]\]/g, "");
   const candidates = [...new Set([...withoutTokens.matchAll(/@([^\s@]+)/g)].map(m => m[1]))];
   if (candidates.length === 0) return content;
 
   const users = await prisma.user.findMany({
-    where: { username: { in: candidates } },
+    where: { username: { in: candidates }, ...eventParticipantWhere(eventId) },
     select: { id: true, username: true },
   });
 
@@ -131,7 +133,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ post
 
     return NextResponse.json(
       {
-        comments: page.map(c => serializeCommunityComment(c, mentionedUsersById, organizerIds)),
+        comments: await withFreshImageUrls(page.map(c => serializeCommunityComment(c, mentionedUsersById, organizerIds))),
         nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
       },
       { status: 200 },
@@ -174,9 +176,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
     const event = await loadCommunityEvent(post.eventId);
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
+    if (!parsed.data.imageUrls.every(url => isCommunityUpload(url, event.id, actor.id))) throw new CommunityError(422, "Upload images instead of linking to them");
     await assertNotFlooding(actor.id);
 
-    const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content) : parsed.data.content;
+    const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content, post.eventId) : parsed.data.content;
 
     // Client-sent ids and content tokens are both untrusted: cap them (notification spam) and keep only real users.
     const candidateIds = [...new Set([...parsed.data.mentionedUserIds, ...parseMentionTokenIds(content)])].slice(0, MAX_MENTIONS);
@@ -272,7 +275,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
 
     return NextResponse.json(
       {
-        comment: serializeCommunityComment(comment, mentionedUsersById, await communityOrganizerIds(post.eventId)),
+        comment: (await withFreshImageUrls([serializeCommunityComment(comment, mentionedUsersById, await communityOrganizerIds(post.eventId))]))[0],
         pending: comment.status === PostStatus.PENDING,
       },
       { status: 201 },

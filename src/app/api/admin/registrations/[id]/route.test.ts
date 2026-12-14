@@ -69,6 +69,11 @@ describe("PATCH /api/admin/registrations/[id] permission scopes", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([13.5, -1, 100_000_000, "3500"])("rejects the payment amount %j", async (paymentAmountCents) => {
+    expect((await patch({ paymentAmountCents })).status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("rejects unknown statuses", async () => {
     expect((await patch({ status: "VIP" })).status).toBe(400);
   });

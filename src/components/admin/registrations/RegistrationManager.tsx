@@ -28,6 +28,7 @@ import {
   type GridColDef, 
   type GridRenderCellParams 
 } from '@mui/x-data-grid';
+import { centsToEuros } from '@/lib/money';
 import { 
   Edit, 
   CheckCircle, 
@@ -36,6 +37,9 @@ import {
   Receipt,
   Print
 } from '@mui/icons-material';
+
+// Members without finance access get payments without an amount.
+const euroLabel = (cents?: number) => (cents === undefined ? '-' : `${centsToEuros(cents)}€`);
 
 interface Registration {
   id: string;
@@ -76,7 +80,7 @@ interface Registration {
     product: {
       id: string;
       name: string;
-      price: number;
+      priceCents: number;
       type: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
     };
   }>;
@@ -86,13 +90,13 @@ interface Registration {
     product: {
       id: string;
       name: string;
-      price: number;
+      priceCents: number;
       type: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
     };
   }>;
   payments: Array<{
     id: string;
-    amount: number;
+    amountCents?: number;
     paymentStatus: string;
     paymentProvider: string;
     createdAt: string;
@@ -117,7 +121,7 @@ interface HistoryItem {
 interface FullEvent {
   id: number;
   name: string;
-  products: Array<{ id: string; name: string; price: number; type: 'TICKET' | 'ACCOMMODATION' | 'ADDON' }>;
+  products: Array<{ id: string; name: string; priceCents: number; type: 'TICKET' | 'ACCOMMODATION' | 'ADDON' }>;
   customFields: Array<{ id: string; label: string; type: 'text' | 'number' | 'boolean' | 'select'; options?: string[] }>;
 }
 
@@ -281,7 +285,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
         body: JSON.stringify({
           status: selectedReg.status,
           paymentStatus: selectedReg.payments[0]?.paymentStatus,
-          paymentAmount: selectedReg.payments[0]?.amount,
+          paymentAmountCents: selectedReg.payments[0]?.amountCents,
           notes: selectedReg.notes,
           preferences: selectedReg.preferences,
           customFieldData: selectedReg.customFieldData
@@ -293,12 +297,12 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
         if (data.finance?.action === 'UPCHARGE_REQUIRED') {
           setFinanceNotice({
             severity: 'info',
-            message: `Registration updated. Additional payment required: ${data.finance.amount}EUR. User should complete the new payment request.`,
+            message: `Registration updated. Additional payment required: ${centsToEuros(data.finance.amountCents)}EUR. User should complete the new payment request.`,
           });
         } else if (data.finance?.action === 'MANUAL_REFUND_RECOMMENDED') {
           setFinanceNotice({
             severity: 'warning',
-            message: `Registration updated. Overpayment detected (${data.finance.amount}EUR). Review and process refund manually.`,
+            message: `Registration updated. Overpayment detected (${centsToEuros(data.finance.amountCents)}EUR). Review and process refund manually.`,
           });
         } else {
           setFinanceNotice({
@@ -365,7 +369,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
             sx={{ textTransform: 'none' }}
           >
             <Stack direction="row" alignItems="center" spacing={1}>
-              <Typography variant="body2">{p.amount}€</Typography>
+              <Typography variant="body2">{euroLabel(p.amountCents)}</Typography>
               <Chip 
                 label={p.paymentStatus} 
                 size="small" 
@@ -548,7 +552,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
                         selectedReg.registrationItems.map((item) => (
                           <Chip
                             key={item.id}
-                            label={`${item.product.name} (${item.product.price}EUR)`}
+                            label={`${item.product.name} (${centsToEuros(item.product.priceCents)}EUR)`}
                             color={item.product.type === 'TICKET' ? 'primary' : 'default'}
                             variant={item.product.type === 'TICKET' ? 'filled' : 'outlined'}
                             size="small"
@@ -598,7 +602,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
                       })}
                     >
                       {fullEvent?.products.filter((p) => p.type === 'TICKET').map(p => (
-                        <MenuItem key={p.id} value={p.id}>{p.name} ({p.price}€)</MenuItem>
+                        <MenuItem key={p.id} value={p.id}>{p.name} ({centsToEuros(p.priceCents)}€)</MenuItem>
                       ))}
                     </TextField>
                   </Grid>
@@ -825,7 +829,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
               <Box>
                 <Stack direction="row" justifyContent="space-between" mb={1}>
                   <Typography variant="body2">Registration: {selectedReg.event.name}</Typography>
-                  <Typography variant="body2" fontWeight="bold">{selectedReg.payments[0].amount}€</Typography>
+                  <Typography variant="body2" fontWeight="bold">{euroLabel(selectedReg.payments[0].amountCents)}</Typography>
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
                   Method: {selectedReg.payments[0].paymentProvider || 'Stripe'}
@@ -836,7 +840,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
 
               <Stack direction="row" justifyContent="space-between">
                 <Typography variant="h6">Total</Typography>
-                <Typography variant="h6" color="primary.main">{selectedReg.payments[0].amount}€</Typography>
+                <Typography variant="h6" color="primary.main">{euroLabel(selectedReg.payments[0].amountCents)}</Typography>
               </Stack>
 
               <Alert severity="info" icon={<Receipt />} sx={{ mt: 2 }}>

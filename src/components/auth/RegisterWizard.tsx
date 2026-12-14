@@ -195,6 +195,7 @@ export default function RegisterWizard({
   const contentRef = useRef<HTMLDivElement>(null);
   const callback = getCallbackPath(callbackUrl);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refocus on every step change
   useEffect(() => {
     contentRef.current?.focus();
   }, [step]);

@@ -57,7 +57,7 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [tab, setTab] = useState<NotificationType | "ALL">("ALL");
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   // Bumped by every refresh; responses from an older filter or refresh are dropped.
   const requestRef = useRef(0);
@@ -79,27 +79,32 @@ export default function NotificationBell() {
     [tab, unreadOnly],
   );
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const request = ++requestRef.current;
-    const page = await fetchPage();
-    if (!page || request !== requestRef.current) return;
-    setUnreadCount(page.unreadCount);
-    setList((prev) => {
-      // Keep older pages the user already loaded, so a live update does not collapse the list.
-      const ids = new Set(page.notifications.map((n) => n.id));
-      const last = page.notifications.at(-1);
-      const older = page.nextCursor && last
-        ? prev.items.filter((n) => !ids.has(n.id) && n.createdAt < last.createdAt)
-        : [];
-      return older.length > 0
-        ? { items: [...page.notifications, ...older], nextCursor: prev.nextCursor }
-        : { items: page.notifications, nextCursor: page.nextCursor };
+    return fetchPage().then((page) => {
+      if (!page || request !== requestRef.current) return;
+      setUnreadCount(page.unreadCount);
+      setList((prev) => {
+        // Keep older pages the user already loaded, so a live update does not collapse the list.
+        const ids = new Set(page.notifications.map((n) => n.id));
+        const last = page.notifications.at(-1);
+        const older = page.nextCursor && last
+          ? prev.items.filter((n) => !ids.has(n.id) && n.createdAt < last.createdAt)
+          : [];
+        return older.length > 0
+          ? { items: [...page.notifications, ...older], nextCursor: prev.nextCursor }
+          : { items: page.notifications, nextCursor: page.nextCursor };
+      });
     });
   }, [fetchPage]);
 
-  useEffect(() => {
-    setList({ items: [], nextCursor: null }); // new filter: drop the other filter's items
+  // New filter: drop the other filter's items before its first page arrives.
+  const resetList = () => {
+    setList({ items: [], nextCursor: null });
     setLoading(true);
+  };
+
+  useEffect(() => {
     void refresh().finally(() => setLoading(false));
 
     const timer = setInterval(() => {
@@ -210,7 +215,7 @@ export default function NotificationBell() {
               label="Unread only"
               color={unreadOnly ? "primary" : "default"}
               variant={unreadOnly ? "filled" : "outlined"}
-              onClick={() => setUnreadOnly((v) => !v)}
+              onClick={() => { resetList(); setUnreadOnly((v) => !v); }}
               aria-pressed={unreadOnly}
             />
             {unreadCount > 0 && (
@@ -228,7 +233,7 @@ export default function NotificationBell() {
 
         <Tabs
           value={tab}
-          onChange={(_, v: NotificationType | "ALL") => setTab(v)}
+          onChange={(_, v: NotificationType | "ALL") => { if (v !== tab) resetList(); setTab(v); }}
           variant="scrollable"
           scrollButtons="auto"
           sx={{ borderBottom: 1, borderColor: "divider", minHeight: 36 }}

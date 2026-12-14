@@ -3,7 +3,6 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe, calculatePlatformFeeAmount } from "@/lib/stripe";
 import { shouldApplyPlatformFeeForEvent } from "@/lib/billing/platformFee";
-import { toMinorUnits } from "@/lib/payments/confirm";
 
 export async function POST(req: NextRequest) {
   try {
@@ -55,7 +54,7 @@ export async function POST(req: NextRequest) {
     }
 
     const eventOwnerStripeId = payment.registration.event.owner?.stripeConnectId;
-    const amountInCents = toMinorUnits(payment.amount);
+    const amountInCents = payment.amountCents;
     const applicationFeeAmount =
         eventOwnerStripeId && (await shouldApplyPlatformFeeForEvent(payment.registration.eventId))
             ? calculatePlatformFeeAmount(amountInCents)

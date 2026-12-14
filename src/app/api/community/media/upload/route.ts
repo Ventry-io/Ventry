@@ -9,7 +9,7 @@ import {
   loadCommunityEvent,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
-import { getSignedUrl, uploadCommunityImage } from "@/lib/supabase";
+import { COMMUNITY_IMAGE_URL_TTL, getSignedUrl, uploadCommunityImage } from "@/lib/supabase";
 
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     }
 
     const uploadResult = await uploadCommunityImage(processedBuffer, event.id, actor.id, fileName, file.type === "image/gif" ? "image/gif" : "image/jpeg");
-    const signedUrlData = await getSignedUrl(uploadResult.path, 365 * 24 * 60 * 60);
+    const signedUrlData = await getSignedUrl(uploadResult.path, COMMUNITY_IMAGE_URL_TTL);
 
     return NextResponse.json(
       {

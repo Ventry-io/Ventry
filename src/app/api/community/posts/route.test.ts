@@ -26,6 +26,12 @@ vi.mock("@/lib/auth/session", () => ({
   getSession: vi.fn(),
 }));
 
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({ storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }) }) } }),
+}));
+
+const UPLOAD = "https://abc.supabase.co/storage/v1/object/sign/pictures/community/7/user-1/community-1-abc.jpg?token=t";
+
 import * as postsRoute from "./route";
 import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
@@ -100,6 +106,8 @@ function includedPost(overrides: Record<string, unknown> = {}) {
 describe("App Router: /api/community/posts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
+    vi.stubEnv("SUPABASE_BUCKET_ID", "pictures");
     mockedFindEvent.mockResolvedValue(communityEvent());
     mockedFindUser.mockResolvedValue({ id: "user-1", isAdmin: false, adminProfile: null });
     mockedFindManyUsers.mockResolvedValue([]); // mention map: no mentions in test posts
@@ -279,12 +287,29 @@ describe("App Router: /api/community/posts", () => {
       );
     });
 
+    it.each([
+      ["another host", "https://tracker.example/pixel.png"],
+      ["another author's upload", UPLOAD.replace("/user-1/", "/user-2/")],
+      ["another event's upload", UPLOAD.replace("/community/7/", "/community/8/")],
+      ["another bucket", UPLOAD.replace("/pictures/", "/banners/")],
+    ])("rejects an image post that links to %s", async (_name, url) => {
+      mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+      mockedFindRegistration.mockResolvedValue({ id: "reg-1" });
+
+      const response = await postsRoute.POST(
+        postRequest("http://localhost/api/community/posts", { eventId: 7, type: "IMAGE", imageUrls: [url] }),
+      );
+
+      expect(response.status).toBe(422);
+      expect(mockedCreatePost).not.toHaveBeenCalled();
+    });
+
     it("appends multiple feedback items to the same post payload", async () => {
       mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
       mockedFindRegistration.mockResolvedValue({ id: "reg-1" });
       mockedCreatePost.mockResolvedValue(includedPost({
         type: "IMAGE",
-        imageUrls: ["https://cdn.example.com/post.jpg"],
+        imageUrls: [UPLOAD],
         feedbackEntries: [
           {
             content: "Great venue setup.",
@@ -307,7 +332,7 @@ describe("App Router: /api/community/posts", () => {
           eventId: 7,
           type: "IMAGE",
           content: "Conference recap",
-          imageUrls: ["https://cdn.example.com/post.jpg"],
+          imageUrls: [UPLOAD],
           feedbacks: [
             {
               content: "Great venue setup.",
@@ -327,7 +352,7 @@ describe("App Router: /api/community/posts", () => {
       expect(await response.json()).toEqual({
         post: expect.objectContaining({
           type: "IMAGE",
-          imageUrls: ["https://cdn.example.com/post.jpg"],
+          imageUrls: [UPLOAD],
           feedbacks: [
             expect.objectContaining({
               feedbackType: "VENUE",
@@ -347,7 +372,7 @@ describe("App Router: /api/community/posts", () => {
           data: expect.objectContaining({
             type: "IMAGE",
             content: "Conference recap",
-            imageUrls: ["https://cdn.example.com/post.jpg"],
+            imageUrls: [UPLOAD],
             feedbackEntries: [
               expect.objectContaining({
                 feedbackType: "VENUE",

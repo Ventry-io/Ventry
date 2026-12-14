@@ -29,6 +29,7 @@ import { stripePromise } from "@/lib/stripeClient";
 import PaymentForm from "./registration/PaymentForm";
 import QRCode from "react-qr-code";
 import { formatTicketQrPayload } from "@/lib/tickets/qr";
+import { centsToEuros } from "@/lib/money";
 
 interface EventRegistrationStatusProps {
   registration: {
@@ -40,7 +41,7 @@ interface EventRegistrationStatusProps {
     expiresAt?: string | Date | null;
     payments: Array<{
       id: string;
-      amount: number;
+      amountCents: number;
       paymentStatus: string;
       paymentProvider: string;
     }>;
@@ -208,7 +209,7 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
             onClick={() => void handleStartPayment()}
             disabled={loading}
           >
-            Pay Now ({latestPayment.amount}€)
+            Pay Now ({centsToEuros(latestPayment.amountCents)}€)
           </Button>
         )}
 

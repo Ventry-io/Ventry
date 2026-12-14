@@ -75,7 +75,7 @@ describe("App Router: /api/admin/event/[id]", () => {
         vi.clearAllMocks();
         mockedCheckEventAdminAuth.mockResolvedValue({ authorized: true });
         vi.mocked(prisma.product.findMany).mockResolvedValue([]);
-        mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: {}, products: [{ id: "p1", price: 50, capacity: 10 }] });
+        mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: {}, products: [{ id: "p1", priceCents: 5000, capacity: 10 }] });
     });
 
     describe("GET", () => {
@@ -233,7 +233,8 @@ describe("App Router: /api/admin/event/[id]", () => {
                         products: {
                             deleteMany: { id: { notIn: ["ticket-basic", "shirt", "room-standard"] } },
                             upsert: input.products.map(product => {
-                                const { id, ...data } = product;
+                                const { id, price, ...rest } = product;
+                                const data = { ...rest, priceCents: price * 100 };
                                 return { where: { id }, create: { ...data, id }, update: data };
                             }),
                         }

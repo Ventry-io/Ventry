@@ -18,7 +18,7 @@ function toErrorResponse(error: unknown, logMessage: string) {
   return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: Promise<{ commentId: string }> }) {
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ commentId: string }> }) {
   try {
     const { commentId } = await params;
 

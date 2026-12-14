@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
   if (!auth.authorized || !auth.adminId) {
     return NextResponse.json({ error: auth.error }, { status: 403 });
   }
+  const { adminId } = auth;
 
   let body: z.infer<typeof createOrgSchema>;
   try {
@@ -79,14 +80,14 @@ export async function POST(req: NextRequest) {
         name: body.name,
         slug: body.slug,
         description: body.description,
-        ownerId: auth.adminId!,
+        ownerId: adminId,
         members: {
-          create: { adminId: auth.adminId!, permissions: [] },
+          create: { adminId: adminId, permissions: [] },
         },
       },
     });
     await tx.admin.update({
-      where: { id: auth.adminId! },
+      where: { id: adminId },
       data: { type: "ORGANIZATION" },
     });
     return created;

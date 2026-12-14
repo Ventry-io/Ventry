@@ -16,10 +16,11 @@ import { TELEGRAM_PROVIDER_ID, onTelegramAccountCreated, provesPlaceholderReplac
 import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "@/lib/auth/oauth-proxy";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
-import { signUpAdditionalFieldsSchema } from "@/types/schemas/signup";
+import { signUpAdditionalFieldsSchema, updateUserFieldsSchema } from "@/types/schemas/signup";
 import { resolveUniqueUsername, sanitizeUsername, isUsernameAvailable } from "@/lib/user/unique-name";
 
 const cookiePrefix = "VENTRY";
+const BCRYPT_MAX_BYTES = 72;
 const oauthProxyConfig = getOAuthProxyConfig();
 
 function clampDisplayName(name: string | null | undefined) {
@@ -34,6 +35,7 @@ export const auth = betterAuth({
         // Mail-sending endpoints: an unverified (Telegram) account can point change-email at any address,
         // and the reset/verification mails go to arbitrary existing addresses. Keep them from becoming a mail cannon.
         customRules: {
+            "/sign-up/email": { window: 60, max: 3 },
             "/send-verification-email": { window: 60, max: 1 },
             "/change-email": { window: 60 * 60, max: 3 },
             "/request-password-reset": { window: 15 * 60, max: 3 },
@@ -74,9 +76,20 @@ export const auth = betterAuth({
                     throw new APIError("FORBIDDEN", { message: "Security check failed or expired. Please retry." });
                 }
             }
+            // bcrypt ignores bytes past 72, and maxPasswordLength counts characters.
+            const newPassword = ctx.path === "/sign-up/email" ? ctx.body?.password : ctx.body?.newPassword;
+            if (typeof newPassword === "string" && Buffer.byteLength(newPassword) > BCRYPT_MAX_BYTES) {
+                throw new APIError("BAD_REQUEST", { message: "Password too long" });
+            }
             // user.image is only set from the OAuth profile; a client value would feed the avatar import (SSRF, #183).
             if (ctx.path === "/update-user" && ctx.body && "image" in ctx.body) {
                 throw new APIError("BAD_REQUEST", { message: "Upload profile pictures from your profile page." });
+            }
+            if (ctx.path === "/update-user") {
+                const profile = updateUserFieldsSchema.safeParse(ctx.body ?? {});
+                if (!profile.success) {
+                    throw new APIError("BAD_REQUEST", { message: profile.error.issues[0]?.message ?? "Invalid profile data" });
+                }
             }
             // Telegram login only via redirect: a client-submitted ID token could be replayed without our nonce.
             if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
@@ -307,9 +320,8 @@ export const auth = betterAuth({
             hash: hashPassword,
             verify: verifyPassword
         },
-        // bcrypt silently ignores bytes after 72; a longer limit would accept passwords that differ only past byte 72.
-        // ponytail: counts chars not bytes (multibyte chars can still pass 72 bytes); upgrade to a byte check in the before hook if that matters.
-        maxPasswordLength: 72,
+        // bcrypt silently ignores bytes after 72; the before hook also rejects multibyte passwords over that.
+        maxPasswordLength: BCRYPT_MAX_BYTES,
         revokeSessionsOnPasswordReset: true,
         // Duplicate sign-ups get a generic success (no enumeration, #191); tell the real owner instead.
         async onExistingUserSignUp({ user }) {

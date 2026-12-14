@@ -473,6 +473,9 @@ describe("App Router: /api/user POST", () => {
         }),
       }),
     );
+    // Better Auth only signs in with a credential account whose accountId equals the user id.
+    const { data } = prismaMock.user.create.mock.calls[0][0];
+    expect(data.accounts.create).toMatchObject({ providerId: "credential", accountId: data.id, password: "hashed-password" });
   });
 });
 

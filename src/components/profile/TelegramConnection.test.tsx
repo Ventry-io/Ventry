@@ -25,4 +25,18 @@ describe("TelegramConnection", () => {
     expect(await screen.findByText("Connected as @fox")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: /public profile/ })).not.toBeChecked();
   });
+
+  it("asks to reconnect when the bot was replaced", async () => {
+    mockStatus({ botUsername: "VentryBot", account: { username: "fox", firstName: "Fox", showOnProfile: false }, needsReconnect: true });
+    render(<TelegramConnection />);
+    expect(await screen.findByText(/bot has changed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeEnabled();
+  });
+
+  it("shows no reconnect prompt for a live connection", async () => {
+    mockStatus({ botUsername: "VentryBot", account: { username: "fox", firstName: "Fox", showOnProfile: false }, needsReconnect: false });
+    render(<TelegramConnection />);
+    await screen.findByText("Connected as @fox");
+    expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+  });
 });

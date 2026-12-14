@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   account: { findUnique: vi.fn(), upsert: vi.fn() },
   chat: { upsert: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
+  authAccount: { deleteMany: vi.fn() },
   consume: vi.fn(),
   call: vi.fn(),
   migrate: vi.fn(),
 }));
 vi.mock("@/lib/prisma/prisma", () => ({
-  prisma: { telegramAccount: m.account, telegramChat: m.chat, $transaction: (ops: unknown[]) => Promise.all(ops) },
+  prisma: { telegramAccount: m.account, telegramChat: m.chat, account: m.authAccount, $transaction: (ops: unknown[]) => Promise.all(ops) },
 }));
 vi.mock("./link", () => ({ consumeLinkToken: m.consume }));
 vi.mock("./client", () => ({ telegram: { sendText: m.call } }));
@@ -40,6 +41,7 @@ describe("handleUpdate /start", () => {
       update: { telegramId: 1001n, username: "fox", firstName: "Fox" },
     });
     expect(m.chat.deleteMany).toHaveBeenCalledWith({ where: { userId: "user-1", type: "PRIVATE", chatId: { not: 1001n } } });
+    expect(m.authAccount.deleteMany).toHaveBeenCalledWith({ where: { userId: "user-1", providerId: "telegram", accountId: { not: "1001" } } });
     expect(m.chat.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { botId_chatId: { botId: 42n, chatId: 1001n } },
       create: expect.objectContaining({ type: "PRIVATE", userId: "user-1", canPost: true }),

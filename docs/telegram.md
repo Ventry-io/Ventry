@@ -104,13 +104,27 @@ because `sendMessage` is not idempotent. auto-retry passes chat-migration errors
 - Local dev: `TELEGRAM_POLLING=true` long-polls the official bot (only while no webhook is set).
 - Group to supergroup upgrades (`migrate_to_chat_id` / `migrate_from_chat_id`) update the stored chat.
 
-## Telegram Login (separate, not implemented)
+## Telegram Login
 
-Telegram's OIDC flow (`oauth.telegram.org`) would go through Better Auth's `genericOAuth` plugin.
-Keep identities apart:
+`src/lib/auth/telegram-login.ts`: Telegram OIDC (`oauth.telegram.org`) via Better Auth `genericOAuth`, provider id
+`telegram`. On when `TELEGRAM_LOGIN_CLIENT_ID` and `TELEGRAM_LOGIN_CLIENT_SECRET` are set. Setup: @BotFather
+mini app > bot > Login Widget, Allowed URLs = site origin + `<BETTER_AUTH_URL>/api/auth/callback/telegram`.
 
-- `TelegramAccount.telegramId` is the **Bot API user id** (`from.id`). It is what bots message.
-- An OIDC login is stored as a Better Auth `Account` with the OIDC **`sub`** as `accountId`. Do not assume
-  `sub` equals the Bot API id. Link to `TelegramAccount` through the ID token's `id` claim.
-- The ID token has no email. Sign-up via Telegram therefore needs an email onboarding step before the account
-  is complete. Nothing in the bot integration assumes Telegram users already have a Ventry email.
+- Sign-in and sign-up ("Continue with Telegram" on /login and /register). The ID token has no email:
+  - Known Telegram id (bot `/start` or earlier Telegram login): `getUserInfo` returns that user's email, so Better Auth
+    signs in or links.
+  - Unknown id: new user with placeholder `tg-<id>@telegram.invalid` (`src/lib/user/placeholder-email.ts`),
+    `emailVerified=false`. `/complete-profile` shows `AddEmailStep` before anything else, and event registration
+    redirects there. `changeEmail` mails a link to the real address; only the click swaps it in. The `user.update`
+    hook then sets `emailVerified=true` (Better Auth would keep the placeholder's `false`).
+  - `sendMail` refuses placeholder addresses; the sign-up verification mail is skipped for them.
+  - An existing Ventry user who never connected Telegram gets a second account this way. `AddEmailStep` tells them to
+    use their existing account if the address is taken (Better Auth silently sends nothing then).
+- First Telegram login (`account.create` hook) creates `TelegramAccount` and, via scope `telegram:bot_access`, a
+  `PRIVATE` `TelegramChat` for the login bot (`TELEGRAM_LOGIN_CLIENT_ID`), so updates work without `/start`. If the
+  user unticked "allow messages", the first send fails with 403 and the chat flips to `canPost=false`.
+- `Account.accountId` is the Bot API id (`accountSubject`), not the OIDC `sub`.
+- Disconnecting Telegram or switching to another Telegram account deletes the `telegram` `Account` row, so an old
+  identity cannot keep signing in.
+- ID tokens are verified against Telegram's JWKS with nonce binding (`requireIdTokenVerification`). Client-submitted
+  ID tokens (`signIn.social({ idToken })`) are rejected in the auth `before` hook; only the redirect flow is allowed.

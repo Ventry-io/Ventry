@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type Mail from "nodemailer/lib/mailer";
+import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 
 export const mailTransport = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
@@ -16,6 +17,7 @@ export const mailTransport = nodemailer.createTransport({
 
 
 export async function sendMail(to: string, subject: string, html: string, extra?: Pick<Mail.Options, "messageId" | "headers">) {
+    if (isPlaceholderEmail(to)) return { success: false, error: "No email address yet (Telegram sign-up)" };
     try {
         console.log(`📮 SMTP send attempt -> host=${process.env.SMTP_HOST}:${process.env.SMTP_PORT} to=${to} subject=${subject}`);
         const sentMail = await mailTransport.sendMail({

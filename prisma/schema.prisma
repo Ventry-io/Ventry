@@ -190,6 +190,8 @@ model Account {
   PendingAccountLink    PendingAccountLink[]
 
   @@unique([id, providerId])
+  // At most one "credential" row per user: partial unique index added by hand in the
+  // account_one_credential_per_user migration (Prisma can't express a partial @@unique).
   @@map("account")
 }
 

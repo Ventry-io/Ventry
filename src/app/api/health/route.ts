@@ -7,6 +7,9 @@ import { connection } from "next/server";
 import { getHealthSignal, recordHealthSignal, type HealthCheckResult as CheckResult } from "@/lib/health-signals";
 import { checkPostgresReady } from "@/lib/pg-isready";
 import { pingRedis } from "@/lib/redis";
+import { officialBot } from "@/lib/telegram/bots";
+import { telegram } from "@/lib/telegram/client";
+import { TelegramError } from "@/lib/telegram/errors";
 
 const CHECK_TIMEOUT_MS = 10_000;
 const configuredCacheTtlMs = Number(process.env.CACHE_TTL_MS);
@@ -52,6 +55,8 @@ const DEPENDENCIES: Record<string, Dependency> = {
   },
   supabase: { required: false, maxAgeMs: CACHE_TTL_MS, enabledBy: "SUPABASE_URL", check: checkSupabase },
   mail: { required: false, maxAgeMs: CACHE_TTL_MS, enabledBy: "SMTP_HOST", check: checkMail },
+  // Official bot only; organization bots are their owners' business.
+  telegram: { required: false, maxAgeMs: CACHE_TTL_MS, enabledBy: "TELEGRAM_BOT_TOKEN", check: checkTelegram },
 };
 
 // shortcut: per-process cache, so each replica runs its own checks; share it via Redis if replicas are added.
@@ -195,4 +200,19 @@ async function checkSupabase() {
 
 async function checkMail() {
   return mailTransport.verify();
+}
+
+const fail = (code: string) => Object.assign(new Error(`Telegram health check failed: ${code}`), { code });
+
+async function checkTelegram() {
+  const bot = officialBot();
+  if (!bot) throw fail("TELEGRAM_MISCONFIGURED"); // token malformed, or username/webhook secret missing
+  try {
+    const me = await telegram.getMe(bot.token);
+    // A swapped token with a stale TELEGRAM_BOT_USERNAME sends users to the wrong bot's deep link.
+    if (me.username?.toLowerCase() !== bot.username.toLowerCase()) throw fail("TELEGRAM_USERNAME_MISMATCH");
+  } catch (error) {
+    throw error instanceof TelegramError ? fail(`TELEGRAM_${error.kind.toUpperCase()}`) : error;
+  }
+  return true;
 }

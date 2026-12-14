@@ -33,7 +33,7 @@ const savePrivateChat = (bot: Bot, chat: Chat, userId: string) =>
   });
 
 async function handleStart(bot: Bot, chat: Chat, from: User, code: string | undefined) {
-  // Bot API user id, not an OIDC `sub`; a future Telegram login must map its `id` claim here, not `sub`.
+  // Bot API user id, not an OIDC `sub`; Telegram login maps its `id` claim to this (src/lib/auth/telegram-login.ts).
   const telegramId = BigInt(from.id);
   if (!code) {
     const account = await prisma.telegramAccount.findUnique({ where: { telegramId } });
@@ -53,6 +53,8 @@ async function handleStart(bot: Bot, chat: Chat, from: User, code: string | unde
     prisma.telegramAccount.upsert({ where: { userId }, create: { userId, ...profile }, update: profile }),
     // A user switching Telegram accounts must not keep receiving messages in the old account's chats.
     prisma.telegramChat.deleteMany({ where: { userId, type: "PRIVATE", chatId: { not: telegramId } } }),
+    // ...nor keep signing in with it.
+    prisma.account.deleteMany({ where: { userId, providerId: "telegram", accountId: { not: String(telegramId) } } }),
   ]);
   await savePrivateChat(bot, chat, userId);
   return reply(bot, chat.id, "Your Telegram is now connected to Ventry. You'll receive event updates here. Send /stop to pause them.");

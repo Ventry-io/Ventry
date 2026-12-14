@@ -14,6 +14,7 @@ import { getCallbackPath } from "@/lib/auth/callback";
 import TextField from "@mui/material/TextField";
 import CircularProgress from "@mui/material/CircularProgress";
 import LastUsedIndicator from "./LastUsedIndicator";
+import Telegram from "@mui/icons-material/Telegram";
 
 // All recognised status messages keyed by their URL param value.
 // Priority is determined by the order they are checked below.
@@ -66,6 +67,12 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
     body: "Your social account has been linked successfully. You can now sign in with it.",
   },
   // ?status=link_failed
+  // ?status=telegram_login_failed (errorCallbackURL of the Telegram button)
+  telegram_login_failed: {
+    severity: "error",
+    title: "Telegram sign-in failed",
+    body: "Telegram sign-in was cancelled or could not be completed. Please try again.",
+  },
   link_failed: {
     severity: "error",
     title: "Account linking failed",
@@ -73,7 +80,7 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
   },
 };
 
-export default function LoginPageClient() {
+export default function LoginPageClient({ telegramLogin = false }: { telegramLogin?: boolean }) {
   const [captchaToken, setCaptchaToken] = React.useState("");
   const [captchaAttempt, setCaptchaAttempt] = React.useState(0);
   const resetCaptcha = () => { setCaptchaToken(""); setCaptchaAttempt(value => value + 1); };
@@ -115,7 +122,12 @@ export default function LoginPageClient() {
     if (sp.get("registered")) setResolvedStatus(STATUS_MESSAGES.registered);
     else {
       const status = sp.get("status");
-      if (status && STATUS_MESSAGES[status]) setResolvedStatus(STATUS_MESSAGES[status]);
+      const errorCode = sp.get("error")?.match(/^[a-z_]{1,64}$/)?.[0];
+      if (status === "telegram_login_failed" && errorCode) {
+        // Better Auth appends its error code to errorCallbackURL; show it so failures are diagnosable.
+        const base = STATUS_MESSAGES.telegram_login_failed;
+        setResolvedStatus({ ...base, body: `${base.body} (Error: ${errorCode})` });
+      } else if (status && STATUS_MESSAGES[status]) setResolvedStatus(STATUS_MESSAGES[status]);
       else if (msg === "Password reset successful") setResolvedStatus(STATUS_MESSAGES.password_reset);
     }
 
@@ -136,10 +148,12 @@ export default function LoginPageClient() {
 
   const newUserCallbackURL = `/complete-profile?callbackUrl=${encodeURIComponent(callbackUrl)}`;
 
-  const handleSocialSignIn = async (provider: "google" | "github") => {
+  const handleSocialSignIn = async (provider: "google" | "github" | "telegram") => {
     setLinkingError("");
     try {
-      const result = await authClient.signIn.social({ provider, callbackURL: callbackUrl, newUserCallbackURL }, { headers: captchaHeaders });
+      // Telegram failures land on the login page instead of Better Auth's bare /api/auth/error page.
+      const errorCallbackURL = provider === "telegram" ? "/login?status=telegram_login_failed" : undefined;
+      const result = await authClient.signIn.social({ provider, callbackURL: callbackUrl, newUserCallbackURL, errorCallbackURL }, { headers: captchaHeaders });
       if (result.error) setLinkingError(result.error.message || "Sign-in failed. Please retry.");
     } catch {
       setLinkingError("Connection interrupted. Please try again.");
@@ -308,6 +322,14 @@ export default function LoginPageClient() {
             Or
           </Typography>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2} justifyContent="center">
+            {telegramLogin && (
+              <LoginMethodBox>
+                <Button variant="outlined" color="secondary" startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
+                  Continue with Telegram
+                </Button>
+                <LastUsedIndicator loginMethod="telegram" />
+              </LoginMethodBox>
+            )}
             <LoginMethodBox>
               <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
                 Sign in with Google

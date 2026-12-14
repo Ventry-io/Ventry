@@ -7,6 +7,8 @@ import { LinkOff, Telegram, Verified } from "@mui/icons-material";
 type Status = {
   botUsername: string | null;
   account: { username: string | null; firstName: string | null; showOnProfile: boolean } | null;
+  /** Connected, but only to a bot that no longer exists (official bot replaced). */
+  needsReconnect?: boolean;
 };
 
 const POLL_MS = 3000;
@@ -34,7 +36,7 @@ export default function TelegramConnection() {
     if (!waitingUntil) return;
     const timer = setInterval(() => {
       if (Date.now() > waitingUntil) return setWaitingUntil(null);
-      load().then(next => { if (next.account) setWaitingUntil(null); }).catch(() => {});
+      load().then(next => { if (next.account && !next.needsReconnect) setWaitingUntil(null); }).catch(() => {});
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [waitingUntil, load]);
@@ -98,6 +100,15 @@ export default function TelegramConnection() {
             <Chip icon={<Verified />} color="success" variant="outlined" label={`Connected as ${handle}`} />
             <Button size="small" color="error" startIcon={<LinkOff />} onClick={() => void disconnect()} disabled={busy}>Disconnect</Button>
           </Stack>
+          {status.needsReconnect && (
+            <Alert severity="warning" action={
+              <Button color="inherit" size="small" onClick={() => void connect()} disabled={busy || Boolean(waitingUntil)}>
+                {waitingUntil ? "Waiting…" : "Reconnect"}
+              </Button>
+            }>
+              Our Telegram bot has changed. Reconnect to keep receiving event updates.
+            </Alert>
+          )}
           <FormControlLabel
             control={<Switch checked={account.showOnProfile} onChange={event => void setShowOnProfile(event.target.checked)} disabled={busy} />}
             label="Show as verified Telegram account on my public profile"

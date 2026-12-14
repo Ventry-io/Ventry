@@ -29,6 +29,7 @@ import {
   VisibilityOff,
   Google,
   GitHub,
+  Telegram,
 } from "@mui/icons-material";
 import { alpha } from "@mui/material/styles";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -173,8 +174,10 @@ function SelectionCard({
 
 export default function RegisterWizard({
   callbackUrl,
+  telegramSignUp = false,
 }: {
   callbackUrl?: string;
+  telegramSignUp?: boolean;
 }) {
   const router = useRouter();
   const [captchaToken, setCaptchaToken] = useState("");
@@ -188,7 +191,7 @@ export default function RegisterWizard({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [socialProvider, setSocialProvider] = useState<string | null>(null);
+  const [socialProvider, setSocialProvider] = useState<"google" | "github" | "telegram" | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const callback = getCallbackPath(callbackUrl);
 
@@ -387,7 +390,7 @@ export default function RegisterWizard({
     }
   };
 
-  const signUpSocial = async (provider: "google" | "github") => {
+  const signUpSocial = async (provider: "google" | "github" | "telegram") => {
     setSocialProvider(provider);
     setError(null);
     try {
@@ -395,6 +398,7 @@ export default function RegisterWizard({
         provider,
         callbackURL: callback,
         newUserCallbackURL: `/complete-profile?callbackUrl=${encodeURIComponent(callback)}`,
+        ...(provider === "telegram" && { errorCallbackURL: "/login?status=telegram_login_failed" }),
       }, { headers: { "x-captcha-response": captchaToken } });
       if (result.error) {
         setError(result.error.message || "Sign-up could not start. Please try again.");
@@ -430,10 +434,11 @@ export default function RegisterWizard({
       {step === S_ACCOUNT && (
         <>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ mb: 3 }}>
+            {telegramSignUp && <Button fullWidth variant="outlined" color="secondary" startIcon={<Telegram />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("telegram")}>Continue with Telegram</Button>}
             <Button fullWidth variant="outlined" color="secondary" startIcon={<Google />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("google")}>Continue with Google</Button>
             <Button fullWidth variant="outlined" color="secondary" startIcon={<GitHub />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("github")}>Continue with GitHub</Button>
           </Stack>
-          {socialProvider && <Typography role="status" variant="body2" textAlign="center" sx={{ mb: 2 }}>Opening {socialProvider === "google" ? "Google" : "GitHub"}…</Typography>}
+          {socialProvider && <Typography role="status" variant="body2" textAlign="center" sx={{ mb: 2 }}>Opening {({ google: "Google", github: "GitHub", telegram: "Telegram" } as const)[socialProvider]}…</Typography>}
           <Divider sx={{ mb: 2 }}><Typography variant="body2" color="text.secondary">or use your email</Typography></Divider>
         <Box
           component="form"

@@ -4,7 +4,7 @@
  * groups, payments, check-ins, community and support tickets.
  * All people, emails and addresses are invented (.test domain). Local use only.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { hashPassword } from "../src/lib/bcrypt";
 import type { createPrismaClient } from "../src/lib/prisma/client";
 import type { Prisma } from "../src/generated/prisma";
@@ -59,8 +59,10 @@ const emailOf = (key: string) => `${key.toLowerCase()}@ventry.test`;
 async function createPersonaUsers(db: Db, passwordHash: string) {
   const users: Record<string, { id: string }> = {};
   for (const persona of PERSONAS) {
+    const id = randomUUID();
     users[persona.key] = await db.user.create({
       data: {
+        id,
         email: emailOf(persona.key),
         name: persona.name,
         username: persona.username,
@@ -75,7 +77,8 @@ async function createPersonaUsers(db: Db, passwordHash: string) {
         addressCity: persona.city,
         addressPostalCode: persona.legalName ? "70173" : null,
         addressCountry: persona.legalName ? "DE" : null,
-        accounts: { create: { providerId: "credential", password: passwordHash } },
+        // Better Auth only finds a credential account whose accountId equals the user id.
+        accounts: { create: { providerId: "credential", accountId: id, password: passwordHash } },
       },
       select: { id: true },
     });
@@ -100,8 +103,10 @@ async function createEnvUsers(db: Db) {
       console.log(`👤 ${type} login reused: ${email}`);
       continue;
     }
+    const id = randomUUID();
     const user = await db.user.create({
       data: {
+        id,
         email,
         name: `Dev ${type} User`,
         username: `dev_${type.toLowerCase()}`,
@@ -113,7 +118,7 @@ async function createEnvUsers(db: Db) {
         addressCity: "Stuttgart",
         addressPostalCode: "70173",
         addressCountry: "DE",
-        accounts: { create: { providerId: "credential", password: await hashPassword(password) } },
+        accounts: { create: { providerId: "credential", accountId: id, password: await hashPassword(password) } },
         adminProfile: type === "ADMIN" ? { create: { type: "INDIVIDUAL" } } : undefined,
       },
       select: { id: true, adminProfile: { select: { id: true } } },

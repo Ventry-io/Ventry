@@ -55,6 +55,7 @@ async function ProfilePageContent() {
           password: true // Check if password is set (in credential account)
         }
       },
+      telegramAccount: { select: { username: true } },
       bio: true,
       dateOfBirth: true,
       pronouns: true,
@@ -73,6 +74,9 @@ async function ProfilePageContent() {
   }
 
   const profilePictures = await refreshSignedUrls(user.profilePictures);
+  // Never serialize the password hash into the client payload; the client only needs to know one exists.
+  const hasPassword = user.accounts.some(account => account.providerId === "credential" && Boolean(account.password));
+  const accounts = user.accounts.map(({ password: _password, ...account }) => account);
   const isOrganization = user.adminProfile?.type === "ORGANIZATION";
 
   return (
@@ -95,7 +99,7 @@ async function ProfilePageContent() {
           )}
         </Box>
         <ProfilePageClient
-          user={{ ...user, profilePictures, socialLinks: user.socialLinks as { telegram?: string; twitter?: string; instagram?: string } | null }}
+          user={{ ...user, accounts, hasPassword, profilePictures, socialLinks: user.socialLinks as { telegram?: string; twitter?: string; instagram?: string } | null }}
           isOrganization={isOrganization}
           isOrganizer={Boolean(user.adminProfile)}
         />

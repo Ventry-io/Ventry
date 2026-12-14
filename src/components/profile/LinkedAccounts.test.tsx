@@ -92,4 +92,12 @@ describe('Linked account details', () => {
     expect(screen.getByRole('button', { name: 'Manage Google account' })).toBeInTheDocument();
     expect(unlinkMock).not.toHaveBeenCalled();
   });
+
+  it('shows the Telegram username in the account details', async () => {
+    render(<LinkedAccounts accounts={[{ id: 'local-tg-1', providerId: 'telegram', accountId: '1001' }]} hasPassword telegramUsername="fox" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Telegram account' }));
+    const dialog = screen.getByRole('dialog', { name: 'Linked Account Details' });
+    expect(within(dialog).getByText('@fox')).toBeInTheDocument();
+    expect(within(dialog).getByText('1001')).toBeInTheDocument();
+  });
 });

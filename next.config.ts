@@ -77,8 +77,10 @@ const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 const PAGE_CSP = [
   `script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === "production" ? "" : "'unsafe-eval' "}${STRIPE_ORIGINS} ${TURNSTILE_ORIGIN}`,
   `frame-src 'self' ${STRIPE_ORIGINS} https://hooks.stripe.com ${TURNSTILE_ORIGIN} https://www.openstreetmap.org https://t.me`,
+  "script-src-attr 'none'",
   "object-src 'none'",
   "base-uri 'self'",
+  "form-action 'self'",
   "frame-ancestors 'none'",
 ].join("; ");
 

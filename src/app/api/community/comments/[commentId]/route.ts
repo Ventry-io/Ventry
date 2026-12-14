@@ -3,6 +3,7 @@ import { PostStatus } from "@/generated/prisma";
 import {
   CommunityError,
   isEventOwner,
+  canModerateCommunity,
   loadCommunityActor,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
@@ -35,7 +36,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ c
         post: {
           select: {
             event: {
-              select: { ownerId: true },
+              select: { id: true, ownerId: true },
             },
           },
         },
@@ -53,8 +54,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ c
 
     const canDelete =
       comment.authorId === actor.id ||
-      actor.isAdmin ||
-      isEventOwner(actor, comment.post.event);
+      isEventOwner(actor, comment.post.event) ||
+      await canModerateCommunity(comment.post.event.id);
 
     if (!canDelete) {
       return NextResponse.json({ error: "You cannot delete this comment" }, { status: 403 });

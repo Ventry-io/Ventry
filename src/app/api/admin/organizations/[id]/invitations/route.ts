@@ -49,7 +49,8 @@ export async function GET(
     where: { organizationId: orgId },
     select: {
       id: true,
-      token: true,
+      // The token is the invite link: only the owner who can resend it gets it (#179).
+      token: org.ownerId === auth.adminId,
       invitedEmail: true,
       permissions: true,
       accessLevel: true,

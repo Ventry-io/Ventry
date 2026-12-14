@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe, calculatePlatformFeeAmount } from "@/lib/stripe";
 import { shouldApplyPlatformFeeForEvent } from "@/lib/billing/platformFee";
+import { toMinorUnits } from "@/lib/payments/confirm";
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,8 +45,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    if (payment.paymentStatus !== "PENDING") {
+      return NextResponse.json({ error: "Payment is not awaiting payment" }, { status: 409 });
+    }
+
+    // One live intent per payment: cancel the previous one so a stale, cheaper intent cannot be paid (#180).
+    if (payment.stripePaymentIntentId) {
+      await stripe.paymentIntents.cancel(payment.stripePaymentIntentId).catch(() => undefined);
+    }
+
     const eventOwnerStripeId = payment.registration.event.owner?.stripeConnectId;
-    const amountInCents = Math.round(payment.amount * 100); // Stripe expects cents
+    const amountInCents = toMinorUnits(payment.amount);
     const applicationFeeAmount =
         eventOwnerStripeId && (await shouldApplyPlatformFeeForEvent(payment.registration.eventId))
             ? calculatePlatformFeeAmount(amountInCents)
@@ -72,6 +82,8 @@ export async function POST(req: NextRequest) {
         ...(applicationFeeAmount > 0 && { application_fee_amount: applicationFeeAmount }),
       }),
     });
+
+    await prisma.payment.update({ where: { id: payment.id }, data: { stripePaymentIntentId: paymentIntent.id } });
 
     return NextResponse.json({ 
       clientSecret: paymentIntent.client_secret 

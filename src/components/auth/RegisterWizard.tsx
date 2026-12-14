@@ -259,22 +259,6 @@ export default function RegisterWizard({
   const onAccountNext = accountForm.handleSubmit(async (data) => {
     setError(null);
     try {
-      const res = await fetch("/api/check-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: data.email }),
-      });
-      const { exists } = (await res.json()) as { exists: boolean };
-      if (exists) {
-        accountForm.setError("email", {
-          message: "An account with this email already exists.",
-        });
-        return;
-      }
-    } catch {
-      // non-blocking
-    }
-    try {
       const res = await fetch(`/api/user/username?username=${encodeURIComponent(data.username)}`);
       if (res.ok && !(await res.json()).available) {
         accountForm.setError("username", { message: "This username is taken. Choose another." }, { shouldFocus: true });

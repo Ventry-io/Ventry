@@ -135,7 +135,9 @@ export async function cancelRegistrationAndReleaseCapacity(
         }
     });
 
-    roomNotices?.push(...await releaseRoomGroupForCancelledRegistration(tx, registrationId, registration.eventId));
+    // Always release; `roomNotices?.push(...await x)` skipped the awaited call when no array was passed (#172.7).
+    const notices = await releaseRoomGroupForCancelledRegistration(tx, registrationId, registration.eventId);
+    roomNotices?.push(...notices);
 
     await tx.registration.update({
         where: {

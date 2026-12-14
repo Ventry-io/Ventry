@@ -30,6 +30,7 @@ import { buildSiteCss, storageHost } from "@/lib/events/page-css";
 import { normalizeEventPage } from "@/types/schemas/event/page";
 import { ticketPriceLabel } from "@/lib/events/pricing";
 import EventRegistrationStatus from "@/components/events/EventRegistrationStatus";
+import { qrTokenIfEligible } from "@/lib/tickets/qr-token";
 import RegistrationCountdown from "@/components/events/RegistrationCountdown";
 import EventSchedule from "@/components/events/EventSchedule";
 import EventLocationMap from "@/components/events/EventLocationMap";
@@ -112,8 +113,7 @@ async function EventDetailPageContent({
     },
     include: {
       payments: {
-        orderBy: { createdAt: 'desc' },
-        take: 1
+        orderBy: { createdAt: 'desc' }
       },
       registrationItems: { select: { product: { select: { type: true } } } }
     }
@@ -360,8 +360,9 @@ async function EventDetailPageContent({
                   <EventRegistrationStatus 
                     registration={{
                       ...registration,
-                      expiresAt: registration.expiresAt?.toISOString()
-                    } as unknown as { id: string; status: string; ticketId: number; expiresAt?: string; payments: { id: string; amount: number; paymentStatus: string; paymentProvider: string }[] }} 
+                      expiresAt: registration.expiresAt?.toISOString(),
+                      qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, requireApproval: event.requireApproval }),
+                    } as unknown as { id: string; status: string; ticketId: number; expiresAt?: string; qrToken: string | null; payments: { id: string; amount: number; paymentStatus: string; paymentProvider: string }[] }} 
                     event={serializedEvent}
                   />
                 ) : (

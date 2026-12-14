@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
+import { qrTokenIfEligible } from "@/lib/tickets/qr-token";
 
 export async function GET(req: NextRequest) {
     try {
@@ -10,29 +11,21 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
-        const url = new URL(req.url);
-        const userId = url.searchParams.get("userId");
-
-        // Safety: only allow users to see their own registrations unless they are admin
-        if (userId !== session.user.id) {
-            // Check if requester is admin
-            const requester = await prisma.user.findUnique({
-                where: { id: session.user.id },
-                select: { isAdmin: true }
-            });
-            if (!requester?.isAdmin) {
-                return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-            }
+        // Own registrations only. The organizer flag isAdmin is self-service and never grants access to other users (#182).
+        const userId = new URL(req.url).searchParams.get("userId");
+        if (userId && userId !== session.user.id) {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
         const registrations = await prisma.registration.findMany({
-            where: { userId: userId || session.user.id },
+            where: { userId: session.user.id },
             include: {
                 event: {
                     select: {
                         id: true,
                         name: true,
                         startDate: true,
+                        requireApproval: true,
                         location: {
                             select: { city: true }
                         }
@@ -49,7 +42,13 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: 'desc' }
         });
 
-        return NextResponse.json({ registrations }, { status: 200 });
+        return NextResponse.json({
+            registrations: registrations.map(({ event: { requireApproval, ...event }, ...registration }) => ({
+                ...registration,
+                event,
+                qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, requireApproval }),
+            })),
+        }, { status: 200 });
     } catch (error) {
         rethrowIfExpectedPrerenderInterruption(error);
         console.error("Error fetching user registrations:", error);

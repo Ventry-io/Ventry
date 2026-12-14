@@ -94,6 +94,7 @@ export async function handleUpdate(bot: Bot, update: Update) {
   await prisma.telegramChat.upsert({
     where: { botId_chatId: key },
     create: { ...key, ...data, userId: adder?.userId ?? null },
-    update: { ...data, ...(adder && { userId: adder.userId }) },
+    // Owner is whoever added the bot. A later rights change by another group admin must not take the chat over (#172.6).
+    update: { ...data, ...(adder && ["left", "kicked"].includes(member.old_chat_member.status) && { userId: adder.userId }) },
   });
 }

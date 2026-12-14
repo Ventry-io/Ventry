@@ -30,6 +30,8 @@ import { formatTicketQrPayload } from '@/lib/tickets/qr';
 interface Registration {
   id: string;
   ticketId: number;
+  /** Server sets this only when the ticket is valid for check-in. */
+  qrToken: string | null;
   status: string;
   createdAt: string;
   notificationsMuted: boolean;
@@ -100,14 +102,6 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
       <Button component={Link} href="/" sx={{ mt: 2 }}>Browse Events</Button>
     </Box>
   );
-
-  const canShowQr = (reg: Registration) => {
-    if (reg.status === 'CANCELLED' || reg.status === 'WAITLISTED') {
-      return false;
-    }
-
-    return !reg.payments.some(payment => payment.paymentStatus === 'PENDING' || payment.paymentStatus === 'FAILED');
-  };
 
   const toggleRegistration = (registrationId: string) => {
     setExpandedRegistrationIds((current) => {
@@ -227,7 +221,7 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                       )}
                     </Box>
 
-                    {canShowQr(reg) ? (
+                    {reg.qrToken ? (
                       <Box
                         sx={{
                           alignSelf: { xs: 'center', sm: 'flex-start' },
@@ -236,7 +230,7 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                         }}
                       >
                         <QRCode
-                          value={formatTicketQrPayload({ eventId: reg.event.id, ticketId: reg.ticketId })}
+                          value={formatTicketQrPayload({ eventId: reg.event.id, ticketId: reg.ticketId, token: reg.qrToken })}
                           size={128}
                         />
                       </Box>

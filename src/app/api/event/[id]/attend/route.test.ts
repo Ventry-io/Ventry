@@ -162,7 +162,7 @@ describe("POST /api/event/[id]/attend", () => {
       message: "Registration successful",
       registrationId: "reg-1",
       awaitingApproval: false,
-      status: "PENDING",
+      status: "CONFIRMED", // free ticket, no approval: confirmed at once
       confirmedProducts: ["ticket-basic"],
       waitlistedProducts: [],
     });

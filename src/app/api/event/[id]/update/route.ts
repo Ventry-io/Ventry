@@ -4,19 +4,10 @@ import { getSession } from "@/lib/auth/session";
 import { Prisma } from "@/generated/prisma";
 import { findHotelByRoomProductId, normalizeStayPolicy, resolveStayFee } from "@/lib/events/accommodation";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
+import { type RegistrationPreferences, registrationPreferencesSchema, selectionError } from "@/lib/events/registration-selection";
 
 type UpdateMode = "full" | "extras";
 
-type RegistrationPreferences = {
-    productId?: string;
-    productIds?: string[];
-    accommodationId?: string;
-    needsHotel?: boolean;
-    earlyArrival?: boolean;
-    lateDeparture?: boolean;
-    customFieldsData?: Record<string, string | number | boolean>;
-    showOnAttendees?: boolean;
-};
 
 function uniqueIds(ids: Array<string | undefined | null>) {
     return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
@@ -70,7 +61,11 @@ export async function PATCH(
 
         const body = await req.json();
         const mode: UpdateMode = body.mode === "extras" ? "extras" : "full";
-        const preferences = (body.preferences || {}) as RegistrationPreferences;
+        const parsedPreferences = registrationPreferencesSchema.safeParse(body.preferences ?? {});
+        if (!parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid registration preferences" }, { status: 400 });
+        }
+        const preferences: RegistrationPreferences = parsedPreferences.data;
         const requestedProductIds = uniqueIds(body.productIds || (body.productId ? [body.productId] : []));
 
         if (requestedProductIds.length === 0 && mode !== "extras") {
@@ -165,16 +160,9 @@ export async function PATCH(
                     ? existingTicketId || requestedTicketIds[0]
                     : requestedTicketIds[0];
 
-            if ((!hasCompletedPayment || mode !== "extras") && requestedTicketIds.length !== 1) {
-                return NextResponse.json({ error: "Exactly one ticket must be selected" }, { status: 400 });
-            }
-
-            const requestedAccommodationIds = validProducts
-                .filter((product) => product.type === "ACCOMMODATION")
-                .map((product) => product.id);
-
-            if (requestedAccommodationIds.length > 1) {
-                return NextResponse.json({ error: "Only one accommodation can be selected" }, { status: 400 });
+            const selectionProblem = selectionError(validProducts, event);
+            if ((!hasCompletedPayment || mode !== "extras") && selectionProblem) {
+                return NextResponse.json({ error: selectionProblem }, { status: 400 });
             }
 
             const existingCoreIds = existingSelectedIds.filter((id) => productById.get(id)?.type !== "ADDON");
@@ -187,13 +175,14 @@ export async function PATCH(
                 preservePaidCorePreferences
                     ? existingPreferences.accommodationId ?? preferences.accommodationId
                     : preferences.accommodationId;
+            // After payment, stay options are frozen: an unset flag must not become a free night (#187).
             const nextEarlyArrival =
                 preservePaidCorePreferences
-                    ? existingPreferences.earlyArrival ?? preferences.earlyArrival
+                    ? existingPreferences.earlyArrival ?? false
                     : preferences.earlyArrival;
             const nextLateDeparture =
                 preservePaidCorePreferences
-                    ? existingPreferences.lateDeparture ?? preferences.lateDeparture
+                    ? existingPreferences.lateDeparture ?? false
                     : preferences.lateDeparture;
             const nextCustomFieldsData =
                 preservePaidCorePreferences
@@ -449,7 +438,9 @@ export async function PATCH(
                     ? existingRegistration.status
                     : finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0
                         ? "WAITLISTED"
-                        : "PENDING";
+                        : currentSelectionTotal === 0 && !approvalPending
+                            ? "CONFIRMED"
+                            : "PENDING";
 
             await tx.registration.update({
                 where: { id: existingRegistration.id },

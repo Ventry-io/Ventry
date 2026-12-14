@@ -22,7 +22,8 @@ vi.mock('better-auth/adapters/prisma', async () => {
   return { prismaAdapter: () => memoryAdapter(db) };
 });
 vi.mock('@/lib/mail', () => ({ sendMail: sendMailMock }));
-vi.mock('@/lib/helpers/html', () => ({
+vi.mock('@/lib/helpers/html', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/helpers/html')>()),
   renderComponentToHTML: (_component: unknown, props: { verificationUrl: string }) => Promise.resolve(props.verificationUrl),
 }));
 

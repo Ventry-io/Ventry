@@ -6,6 +6,7 @@ import { forbiddenResponse } from "@/lib/auth/admin";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { getCheckInEligibility, resolveTicketTier } from "@/lib/tickets/check-in";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
+import { isValidTicketQrToken } from "@/lib/tickets/qr-token";
 
 const MAX_BATCH_BYTES = 100 * 1024;
 
@@ -13,6 +14,8 @@ const checkInOperationSchema = z.object({
   clientOperationId: z.string().min(8).max(120),
   ticketId: z.coerce.number().int().positive(),
   scannedAt: z.string().optional(),
+  // Present for camera scans (signed QR, #189). Absent only for manual entry, where staff checks the attendee name.
+  qrToken: z.string().max(64).optional(),
 }).strict();
 
 const checkInBatchSchema = z.object({
@@ -60,6 +63,7 @@ export async function POST(
       select: {
         id: true,
         scanOnce: true,
+        requireApproval: true,
       },
     });
 
@@ -71,7 +75,7 @@ export async function POST(
       const output = [];
 
       for (const operation of parsedBody.data.operations) {
-        output.push(await processOperation(tx, event.id, event.scanOnce, authResult.adminId || null, operation));
+        output.push(await processOperation(tx, event.id, { scanOnce: event.scanOnce, requireApproval: event.requireApproval }, authResult.adminId || null, operation));
       }
 
       return output;
@@ -101,7 +105,7 @@ export async function POST(
 async function processOperation(
   tx: Prisma.TransactionClient,
   eventId: number,
-  scanOnce: boolean,
+  { scanOnce, requireApproval }: { scanOnce: boolean; requireApproval: boolean },
   adminId: string | null,
   operation: CheckInOperation,
 ) {
@@ -193,13 +197,16 @@ async function processOperation(
     };
   }
 
-  const eligibility = getCheckInEligibility({
-    status: registration.status,
-    expiresAt: registration.expiresAt,
-    checkedInAt: registration.checkedInAt,
-    payments: registration.payments,
-    scanOnce,
-  });
+  const eligibility = operation.qrToken !== undefined && !isValidTicketQrToken(eventId, operation.ticketId, operation.qrToken)
+    ? { eligible: false, reason: "Invalid ticket QR code" }
+    : getCheckInEligibility({
+      status: registration.status,
+      expiresAt: registration.expiresAt,
+      checkedInAt: registration.checkedInAt,
+      payments: registration.payments,
+      scanOnce,
+      requireApproval,
+    });
 
   const clientScannedAt = parseClientDate(operation.scannedAt);
   const ticketProduct = resolveTicketTier(registration.registrationItems, registration.preferences, registration.event.products);

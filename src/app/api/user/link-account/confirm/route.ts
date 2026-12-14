@@ -214,7 +214,7 @@ export async function POST(request: NextRequest) {
     });
 
     // Log the successful link for security audit
-    console.log(`✅ Account linked: User ${session.user.email} linked ${pendingLink.provider}`);
+    console.log(`Account linked: user ${session.user.id} linked ${pendingLink.provider}`);
 
     // Future (Option B): Send confirmation email
     // if (process.env.EMAIL_ENABLED) {

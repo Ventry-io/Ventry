@@ -11,7 +11,6 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Box from "@mui/material/Box";
 import { getCallbackPath } from "@/lib/auth/callback";
-import TextField from "@mui/material/TextField";
 import CircularProgress from "@mui/material/CircularProgress";
 import LastUsedIndicator from "./LastUsedIndicator";
 import Telegram from "@mui/icons-material/Telegram";
@@ -73,6 +72,12 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
     title: "Telegram sign-in failed",
     body: "Telegram sign-in was cancelled or could not be completed. Please try again.",
   },
+  // ?status=auth_error (/api/auth/error, only an allowlisted code is passed along)
+  auth_error: {
+    severity: "error",
+    title: "Authentication error",
+    body: "Sign-in could not be completed. Please try again.",
+  },
   link_failed: {
     severity: "error",
     title: "Account linking failed",
@@ -93,16 +98,11 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
   const provider = searchParams.get("provider");
   const message = searchParams.get("message");
   const accountExists = searchParams.get("account_exists");
-  const linkRequired = searchParams.get("link_required");
-  const linkProvider = searchParams.get("link_provider") as "google" | "github" | null;
-  const linkEmail = searchParams.get("email");
 
   // Resolve which single status banner to show (first match wins).
   // Read once from searchParams and store in state so it survives URL cleanup.
   const [resolvedStatus, setResolvedStatus] = React.useState<(typeof STATUS_MESSAGES)[string] | null>(null);
 
-  const [linkingPassword, setLinkingPassword] = React.useState("");
-  const [linkingLoading, setLinkingLoading] = React.useState(false);
   const [linkingError, setLinkingError] = React.useState("");
 
   React.useEffect(() => {
@@ -113,9 +113,6 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
     // params during SSR/hydration when inside a Suspense boundary.
     const sp = new URLSearchParams(window.location.search);
     const cb = sp.get("callbackUrl") || "/";
-    const lr = sp.get("link_required");
-    const lp = sp.get("link_provider");
-    const le = sp.get("email");
     const msg = sp.get("message");
 
     // Resolve the status banner from URL params before stripping them.
@@ -123,9 +120,9 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
     else {
       const status = sp.get("status");
       const errorCode = sp.get("error")?.match(/^[a-z_]{1,64}$/)?.[0];
-      if (status === "telegram_login_failed" && errorCode) {
+      if ((status === "telegram_login_failed" || status === "auth_error") && errorCode) {
         // Better Auth appends its error code to errorCallbackURL; show it so failures are diagnosable.
-        const base = STATUS_MESSAGES.telegram_login_failed;
+        const base = STATUS_MESSAGES[status];
         setResolvedStatus({ ...base, body: `${base.body} (Error: ${errorCode})` });
       } else if (status && STATUS_MESSAGES[status]) setResolvedStatus(STATUS_MESSAGES[status]);
       else if (msg === "Password reset successful") setResolvedStatus(STATUS_MESSAGES.password_reset);
@@ -138,9 +135,6 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
     if (hasStatusParam) {
       const next = new URLSearchParams();
       if (cb && cb !== "/") next.set("callbackUrl", cb);
-      if (lr) next.set("link_required", lr);
-      if (lp) next.set("link_provider", lp);
-      if (le) next.set("email", le);
       const qs = next.toString();
       window.history.replaceState(null, "", `/login${qs ? `?${qs}` : ""}`);
     }
@@ -160,45 +154,6 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
     } finally { resetCaptcha(); }
   };
 
-  const handleLinkingLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLinkingError("");
-    setLinkingLoading(true);
-
-    if (!linkEmail || !linkProvider) {
-      setLinkingError("Email or provider not found. Please try signing in with OAuth again.");
-      setLinkingLoading(false);
-      return;
-    }
-
-    try {
-      const response = await fetch("/api/auth/verify-and-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: linkEmail, password: linkingPassword, provider: linkProvider }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setLinkingError(data.error || "Invalid password");
-        setLinkingLoading(false);
-        return;
-      }
-
-      const result = await authClient.signIn.social({ provider: linkProvider, callbackURL: callbackUrl }, { headers: captchaHeaders });
-      if (result.error) {
-        setLinkingError(result.error.message || "Sign-in failed. Please retry.");
-        setLinkingLoading(false);
-      }
-      resetCaptcha();
-    } catch (err) {
-      console.error("Linking login error:", err);
-      setLinkingError("An error occurred. Please try again.");
-      setLinkingLoading(false);
-    }
-  };
-
   if (!mounted) {
     return (
       <Box sx={{ display: "flex", justifyContent: "center", p: 4 }}>
@@ -210,7 +165,7 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
   return (
     <>
       <Turnstile key={captchaAttempt} onChange={setCaptchaToken} />
-      {!linkRequired && linkingError && <Alert severity="error">{linkingError}</Alert>}
+      {linkingError && <Alert severity="error">{linkingError}</Alert>}
       {/* Single mutually-exclusive status banner */}
       {resolvedStatus && (
         <Box sx={{ mb: 2 }}>
@@ -246,46 +201,6 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
         </Box>
       )}
 
-      {linkRequired && linkProvider && linkEmail && (
-        <Box sx={{ mb: 2 }}>
-          <Alert severity="info">
-            <Typography variant="body2" fontWeight="bold" gutterBottom>
-              Link {linkProvider === "github" ? "GitHub" : "Google"} Account
-            </Typography>
-            <Typography variant="body2" sx={{ mb: 2 }}>
-              We found an existing account with email <strong>{linkEmail}</strong>. Please enter your
-              password to link your {linkProvider === "github" ? "GitHub" : "Google"} account.
-            </Typography>
-            <form onSubmit={(e) => { void handleLinkingLogin(e); }}>
-              <Stack spacing={2}>
-                <TextField
-                  label="Password"
-                  type="password"
-                  value={linkingPassword}
-                  onChange={(e) => setLinkingPassword(e.target.value)}
-                  required
-                  fullWidth
-                  autoFocus
-                  helperText={`Password for ${linkEmail}`}
-                />
-                {linkingError && <Alert severity="error">{linkingError}</Alert>}
-                <Button
-                  type="submit"
-                  variant="contained"
-                  fullWidth
-                  disabled={linkingLoading || turnstileEnabled && !captchaToken}
-                  startIcon={linkingLoading ? <CircularProgress size={20} /> : null}
-                >
-                  {linkingLoading
-                    ? "Verifying..."
-                    : `Verify & Link ${linkProvider === "github" ? "GitHub" : "Google"}`}
-                </Button>
-              </Stack>
-            </form>
-          </Alert>
-        </Box>
-      )}
-
       {error === "PleaseLoginFirst" && provider && (
         <Box sx={{ mb: 2 }}>
           <Alert severity="warning">
@@ -315,40 +230,38 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
         </Box>
       )}
 
-      {!linkRequired && (
-        <Stack spacing={3}>
-          <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} />
-          <Typography variant="subtitle2" color="text.secondary" align="center">
-            Or
-          </Typography>
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={2} justifyContent="center">
-            {telegramLogin && (
-              <LoginMethodBox>
-                <Button variant="outlined" color="secondary" startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
-                  Continue with Telegram
-                </Button>
-                <LastUsedIndicator loginMethod="telegram" />
-              </LoginMethodBox>
-            )}
+      <Stack spacing={3}>
+        <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} />
+        <Typography variant="subtitle2" color="text.secondary" align="center">
+          Or
+        </Typography>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={2} justifyContent="center">
+          {telegramLogin && (
             <LoginMethodBox>
-              <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
-                Sign in with Google
+              <Button variant="outlined" color="secondary" startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
+                Continue with Telegram
               </Button>
-              <LastUsedIndicator loginMethod="google" />
+              <LastUsedIndicator loginMethod="telegram" />
             </LoginMethodBox>
-            <LoginMethodBox>
-              <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
-                Sign in with GitHub
-              </Button>
-              <LastUsedIndicator loginMethod="github" />
-            </LoginMethodBox>
-          </Stack>
-          <Typography variant="caption" color="text.secondary" align="center">
-            A Passkey lets you sign in without a password. If you don&apos;t have one yet, create it.
-          </Typography>
+          )}
+          <LoginMethodBox>
+            <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
+              Sign in with Google
+            </Button>
+            <LastUsedIndicator loginMethod="google" />
+          </LoginMethodBox>
+          <LoginMethodBox>
+            <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
+              Sign in with GitHub
+            </Button>
+            <LastUsedIndicator loginMethod="github" />
+          </LoginMethodBox>
         </Stack>
-      )}
-    </>
+        <Typography variant="caption" color="text.secondary" align="center">
+          A Passkey lets you sign in without a password. If you don&apos;t have one yet, create it.
+        </Typography>
+      </Stack>
+  </>
   );
 }
 

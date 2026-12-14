@@ -163,16 +163,14 @@ describe("App Router: /api/auth/register-organizer POST", () => {
     expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
   });
 
-  it("rejects registration when the email is already in use", async () => {
+  it("does not reveal whether the email already has an account (#191)", async () => {
     prismaMock.user.findUnique.mockResolvedValue({ id: "existing-user" });
+    authMock.api.signUpEmail.mockResolvedValue({ user: { id: "synthetic-id" } });
+    prismaMock.$transaction.mockRejectedValue(new Error("Record to update not found"));
 
     const response = await registerOrganizerRoute.POST(postRequest(VALID_INDIVIDUAL));
 
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toEqual({
-      error: "An account with this email already exists.",
-    });
-    expect(authMock.api.signUpEmail).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
   });
 
   it("rejects registration when the org slug is already taken", async () => {

@@ -124,9 +124,10 @@ export default function LinkedAccounts({ accounts, hasPassword, telegramUsername
       return;
     }
 
-    // Redirect to password verification page
-    // eslint-disable-next-line react-hooks/immutability -- intentional navigation via window.location
-    window.location.href = `/link-account/verify?provider=${providerId}&returnTo=${encodeURIComponent('/profile')}`;
+    setError(null);
+    // Native better-auth linking: needs the current session, no extra password oracle (#184).
+    const result = await authClient.linkSocial({ provider: providerId as "github" | "google", callbackURL: "/profile?tab=auth" });
+    if (result.error) setError(result.error.message || "Failed to link account.");
   };
 
   return (

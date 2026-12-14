@@ -59,19 +59,8 @@ export async function POST(req: NextRequest) {
 
   const data = parsed.data;
 
-  // Email uniqueness check (better-auth doesn't surface the exact error when
-  // requireEmailVerification is enabled — mirrors what RegisterForm does)
-  const existingUser = await prisma.user.findUnique({
-    where: { email: data.email },
-    select: { id: true },
-  });
-  if (existingUser) {
-    return NextResponse.json(
-      { error: "An account with this email already exists." },
-      { status: 409 },
-    );
-  }
-
+  // No email-exists check: a distinct 409 enumerated accounts (#191). better-auth answers a duplicate with
+  // a synthetic user (random id), the organizer setup below then fails and we return the same 201.
   // Org slug uniqueness check
   if (data.organizerType === "ORGANIZATION" && data.orgSlug) {
     const slugTaken = await prisma.adminOrganization.findUnique({

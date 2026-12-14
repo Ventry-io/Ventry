@@ -4,11 +4,10 @@ import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth } from "@/lib/auth/admin";
 import { AdminOrgPermission } from "@/generated/prisma";
 
-import { crewAssignmentSchema } from "@/types/schemas/crew";
-
+// No .default() here: zod 4 keeps defaults under .partial(), so a permissions-only PATCH demoted to READ (#172.2).
 const updateMemberSchema = z.object({
   permissions: z.array(z.nativeEnum(AdminOrgPermission)).optional(),
-  ...crewAssignmentSchema.partial().shape,
+  accessLevel: z.enum(["READ", "WRITE"]).optional(),
 }).strict().refine(value => Object.keys(value).length > 0, "No changes supplied");
 
 export async function PATCH(

@@ -115,7 +115,7 @@ export const EventBaseObject = z.object({
   startDate: z.coerce.date(),
   endDate: z.coerce.date(),
   location: LocationSchema,
-  imageUrl: z.url().nullable().optional(),
+  imageUrl: z.url({ protocol: /^https?$/ }).nullable().optional(),
   products: z.array(ProductSchema).default([]),
 
   /** Scheduled time for automatic status change to PUBLISHED */
@@ -129,7 +129,7 @@ export const EventBaseObject = z.object({
   /** Require organizer approval before payment can be made */
   requireApproval: z.boolean().default(false),
   /** Allow a ticket to be accepted only once at check-in */
-  scanOnce: z.boolean().default(false),
+  scanOnce: z.boolean().default(true),
   /** Enable the event community feed */
   communityEnabled: z.boolean().default(false),
   /** Keep posting/reactions open after the event end date */

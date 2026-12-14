@@ -6,6 +6,8 @@ import { Prisma } from "@/generated/prisma";
 import { decrementProductStock, getOrInitProductStock, incrementProductStock } from "@/lib/redis";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
+import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
+import { registrationPreferencesSchema, selectionError } from "@/lib/events/registration-selection";
 
 const availabilityEventInclude = {
     products: {
@@ -68,7 +70,7 @@ async function syncRegistrationTicketSequence() {
 }
 
 export async function GET(
-    _req: NextRequest,
+    req: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
@@ -77,8 +79,9 @@ export async function GET(
 
         await releaseExpiredPendingRegistrations(eventId);
 
-        const event = await prisma.event.findUnique({
-            where: { id: eventId },
+        // Same visibility as GET /api/event/[id]: drafts stay hidden from the public (#193).
+        const event = await prisma.event.findFirst({
+            where: visibleEventWhere(eventId, await getEventViewer(req.headers)),
             include: availabilityEventInclude
         }) as AvailabilityEvent | null;
 
@@ -135,7 +138,11 @@ export async function POST(
         const body = await req.json();
         // Support both old format (single productId) and new format (productIds array)
         const productIds: string[] = Array.from(new Set((body.productIds || (body.productId ? [body.productId] : [])).filter(Boolean)));
-        const { preferences } = body;
+        const parsedPreferences = registrationPreferencesSchema.safeParse(body.preferences ?? {});
+        if (!parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid registration preferences" }, { status: 400 });
+        }
+        const preferences = parsedPreferences.data;
 
         if (productIds.length === 0) {
              return NextResponse.json({ error: "No products selected" }, { status: 400 });
@@ -157,6 +164,10 @@ export async function POST(
         const validProducts = event.products.filter(p => productIds.includes(p.id));
         if (validProducts.length !== productIds.length) {
              return NextResponse.json({ error: "One or more invalid products selected" }, { status: 400 });
+        }
+        const selectionProblem = selectionError(validProducts, event);
+        if (selectionProblem) {
+            return NextResponse.json({ error: selectionProblem }, { status: 400 });
         }
 
         // Categorize results
@@ -255,9 +266,11 @@ export async function POST(
             }
 
             const isFullyWaitlisted = confirmedProductIds.length === 0 && waitlistProductIds.length > 0;
-            const status = isFullyWaitlisted ? 'WAITLISTED' : 'PENDING';
+            // Free and no approval needed: confirmed right away. As PENDING it would expire at the payment deadline.
+            const isFreeConfirmed = !isFullyWaitlisted && totalAmount === 0 && !requiresApprovalBeforePayment;
+            const status = isFullyWaitlisted ? 'WAITLISTED' : isFreeConfirmed ? 'CONFIRMED' : 'PENDING';
             const selectedTicketId = validProducts.find((product) => product.type === "TICKET")?.id;
-            const nextExpiresAt = requiresApprovalBeforePayment ? null : expiresAt;
+            const nextExpiresAt = requiresApprovalBeforePayment || isFreeConfirmed ? null : expiresAt;
 
             if (canReuseExistingRegistration && existing) {
                 await tx.payment.updateMany({

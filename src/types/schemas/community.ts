@@ -15,8 +15,9 @@ export const createCommunityPostSchema = z
     eventId: z.coerce.number().int().positive(),
     type: communityPostTypeSchema,
     content: z.string().trim().max(5000).optional(),
-    imageUrls: z.array(z.url()).max(5).default([]),
-    linkUrl: z.url().optional(),
+    // http(s) only: z.url({ protocol: /^https?$/ }) alone accepts javascript: and data: (#179).
+    imageUrls: z.array(z.url({ protocol: /^https?$/ })).max(5).default([]),
+    linkUrl: z.url({ protocol: /^https?$/ }).optional(),
     feedbackRating: z.coerce.number().int().min(1).max(5).optional(),
     feedbackType: communityFeedbackTypeSchema.optional(),
     feedbacks: z.array(communityFeedbackEntrySchema).max(5).default([]),
@@ -117,8 +118,8 @@ export const bulkModerateCommunityPostsSchema = z.object({
 export const createCommunityCommentSchema = z
   .object({
     content: z.string().trim().max(2000).optional(),
-    imageUrls: z.array(z.url()).max(1).default([]),
-    gifUrl: z.url().optional(),
+    imageUrls: z.array(z.url({ protocol: /^https?$/ })).max(1).default([]),
+    gifUrl: z.url({ protocol: /^https?$/ }).optional(),
     mentionedUserIds: z.array(z.string()).default([]),
   })
   .refine(d => d.content?.trim() || d.imageUrls.length > 0 || d.gifUrl, {

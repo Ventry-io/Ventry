@@ -3,6 +3,7 @@ import type { Payment, Registration, RegistrationStatus } from "@/generated/pris
 export type CheckInEligibilityInput = Pick<Registration, "status" | "expiresAt" | "checkedInAt"> & {
   payments: Array<Pick<Payment, "paymentStatus">>;
   scanOnce: boolean;
+  requireApproval: boolean;
 };
 
 export type CheckInEligibility = {
@@ -10,28 +11,37 @@ export type CheckInEligibility = {
   reason: string | null;
 };
 
+const no = (reason: string): CheckInEligibility => ({ eligible: false, reason });
+
+/**
+ * Allowlist, not blocklist (#181, #188): a ticket is valid only when the registration is confirmed or
+ * provably owes nothing. Old FAILED payments (cancel + re-register) are ignored; open PENDING ones block.
+ * Shared by the scanner, the offline snapshot and the attendee QR so all three agree.
+ */
 export function getCheckInEligibility(input: CheckInEligibilityInput): CheckInEligibility {
-  if (input.status === "CANCELLED") {
-    return { eligible: false, reason: "Registration is cancelled" };
-  }
+  if (input.scanOnce && input.checkedInAt) return no("Ticket was already checked in");
+  if (input.payments.some(payment => payment.paymentStatus === "PENDING")) return no("Payment is not complete");
 
-  if (input.status === "WAITLISTED") {
-    return { eligible: false, reason: "Registration is waitlisted" };
+  switch (input.status) {
+    case "CONFIRMED":
+      return { eligible: true, reason: null };
+    case "APPROVED":
+    case "PENDING": {
+      if (input.status === "PENDING" && input.requireApproval) return no("Registration is awaiting approval");
+      if (input.expiresAt && input.expiresAt < new Date()) return no("Registration is expired");
+      // Free registration (nothing was ever charged): valid once approved or when no approval is needed.
+      if (input.payments.length === 0) return { eligible: true, reason: null };
+      return input.payments.some(payment => payment.paymentStatus === "COMPLETED")
+        ? { eligible: true, reason: null }
+        : no("Payment is not complete");
+    }
+    case "CANCELLED":
+      return no("Registration is cancelled");
+    case "WAITLISTED":
+      return no("Registration is waitlisted");
+    default:
+      return no("Registration is not confirmed");
   }
-
-  if (input.expiresAt && input.status === "PENDING" && input.expiresAt < new Date()) {
-    return { eligible: false, reason: "Registration is expired" };
-  }
-
-  if (input.payments.some(payment => payment.paymentStatus === "PENDING" || payment.paymentStatus === "FAILED")) {
-    return { eligible: false, reason: "Payment is not complete" };
-  }
-
-  if (input.scanOnce && input.checkedInAt) {
-    return { eligible: false, reason: "Ticket was already checked in" };
-  }
-
-  return { eligible: true, reason: null };
 }
 
 export function isRegistrationStatus(value: string): value is RegistrationStatus {

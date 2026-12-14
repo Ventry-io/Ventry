@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma";
 import { CommunityFeedbackType, CommunityPostType, ModerationAction, PostStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma/prisma";
+import { checkEventAdminAuth } from "@/lib/auth/admin";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
 import type { CommunityCommentView } from "@/components/events/community/types";
 
@@ -281,8 +282,12 @@ export function isEventOwner(actor: CommunityActor | null, event: Pick<Community
   return Boolean(actor?.adminId && event.ownerId === actor.adminId);
 }
 
-export function canBypassAttendeeOnly(actor: CommunityActor | null, event: Pick<CommunityEventAccess, "ownerId">) {
-  return Boolean(actor?.isAdmin || isEventOwner(actor, event));
+/**
+ * Event owner or org crew with COMMUNITY write access for THIS event. Never the global isAdmin flag:
+ * it only means "organizer" and anyone can set it on themselves (#182).
+ */
+export async function canModerateCommunity(eventId: number) {
+  return (await checkEventAdminAuth(eventId, "COMMUNITY", undefined, true)).authorized;
 }
 
 export function assertCommunityOpenForWrites(event: CommunityEventAccess) {
@@ -294,7 +299,7 @@ export function assertCommunityOpenForWrites(event: CommunityEventAccess) {
 export async function assertCanWriteInCommunity(actor: CommunityActor, event: CommunityEventAccess) {
   assertCommunityOpenForWrites(event);
 
-  if (!event.communityAttendeesOnly || canBypassAttendeeOnly(actor, event)) {
+  if (!event.communityAttendeesOnly || isEventOwner(actor, event) || await canModerateCommunity(event.id)) {
     return;
   }
 
@@ -312,11 +317,11 @@ export async function assertCanWriteInCommunity(actor: CommunityActor, event: Co
   }
 }
 
-export function assertCanDeletePost(
+export async function assertCanDeletePost(
   actor: CommunityActor,
-  post: { authorId: string; event: Pick<CommunityEventAccess, "ownerId"> },
+  post: { authorId: string; event: Pick<CommunityEventAccess, "id" | "ownerId"> },
 ) {
-  if (post.authorId === actor.id || actor.isAdmin || isEventOwner(actor, post.event)) {
+  if (post.authorId === actor.id || isEventOwner(actor, post.event) || await canModerateCommunity(post.event.id)) {
     return;
   }
 

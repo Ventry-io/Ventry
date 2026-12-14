@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma/prisma";
 import type Stripe from "stripe";
+import { confirmPaymentFromIntent } from "@/lib/payments/confirm";
 
 export async function POST(req: NextRequest) {
   const body = await req.text();
@@ -23,31 +24,27 @@ export async function POST(req: NextRequest) {
   try {
     switch (event.type) {
       case "payment_intent.succeeded": {
-        const paymentIntent = event.data.object as Stripe.PaymentIntent;
-        const paymentId = paymentIntent.metadata.paymentId;
-        const registrationId = paymentIntent.metadata.registrationId;
-
-        console.log(`Payment succeeded for paymentId: ${paymentId}`);
-
-        if (paymentId) {
-          // Update Payment and Registration
-          await prisma.$transaction([
-            prisma.payment.update({
-              where: { id: paymentId },
-              data: { paymentStatus: "COMPLETED" },
-            }),
-            prisma.registration.update({
-              where: { id: registrationId },
-              data: { status: "CONFIRMED" },
-            }),
-          ]);
+        const intent = event.data.object as Stripe.PaymentIntent;
+        const result = await confirmPaymentFromIntent(intent);
+        // Rejected = stale/cheaper/foreign intent (#180). Ack so Stripe stops retrying; money needs a manual refund.
+        if (result === "rejected") console.error(`Rejected payment_intent.succeeded ${intent.id}; review and refund.`);
+        break;
+      }
+      case "charge.refunded": {
+        const charge = event.data.object as Stripe.Charge;
+        if (charge.refunded && typeof charge.payment_intent === "string") {
+          await prisma.payment.updateMany({
+            where: { stripePaymentIntentId: charge.payment_intent, paymentStatus: "COMPLETED" },
+            data: { paymentStatus: "REFUNDED" },
+          });
         }
         break;
       }
-      
-      // Handle other events like payment_intent.payment_failed if needed
+      case "charge.dispute.created":
+        console.error(`Stripe dispute ${(event.data.object as Stripe.Dispute).id} opened; review the registration.`);
+        break;
       default:
-        console.log(`Unhandled event type ${event.type}`);
+        break;
     }
 
     return NextResponse.json({ received: true }, { status: 200 });

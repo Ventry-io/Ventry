@@ -19,7 +19,6 @@ export const mailTransport = nodemailer.createTransport({
 export async function sendMail(to: string, subject: string, html: string, extra?: Pick<Mail.Options, "messageId" | "headers">) {
     if (isPlaceholderEmail(to)) return { success: false, error: "No email address yet (Telegram sign-up)" };
     try {
-        console.log(`📮 SMTP send attempt -> host=${process.env.SMTP_HOST}:${process.env.SMTP_PORT} to=${to} subject=${subject}`);
         const sentMail = await mailTransport.sendMail({
             from: process.env.SMTP_FROM,
             to,
@@ -28,11 +27,9 @@ export async function sendMail(to: string, subject: string, html: string, extra?
             ...extra,
         });
 
-        if (sentMail.messageId) console.log(`Mail sent to ${to}: ${sentMail.messageId}`);
+        if (sentMail.messageId) console.log(`Mail sent: ${sentMail.messageId}`);
 
-        sentMail.rejected.forEach(r => {
-            console.error(`Mail to ${r} was rejected`);
-        });
+        if (sentMail.rejected.length) console.error(`Mail rejected for ${sentMail.rejected.length} recipient(s)`);
 
         const error = sentMail.rejected.find(r => r === to);
         return { success: !error, error, messageId: sentMail.messageId };

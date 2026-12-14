@@ -559,6 +559,23 @@ describe("PATCH /api/admin/organizations/[id]/members/[adminId]", () => {
       { params: Promise.resolve({ id: ORG_ID, adminId: ADMIN_ID_2 }) },
     );
     expect(res.status).toBe(200);
+    // A permissions-only change must not reset accessLevel to READ (#172.2).
+    expect(p.adminOrganizationMembership.update).toHaveBeenCalledWith(expect.objectContaining({ data: { permissions: [AdminOrgPermission.COMMUNITY] } }));
+  });
+
+  it("rejects an empty update", async () => {
+    authApiMock.mockResolvedValue({ user: { id: USER_ID } });
+    p.user.findUnique.mockResolvedValue({
+      id: USER_ID, email: "a@b.com", isAdmin: true,
+      adminProfile: { id: ADMIN_ID, type: AdminType.ORGANIZATION, organizationMemberships: [] },
+    });
+    p.adminOrganization.findUnique.mockResolvedValue({ ownerId: ADMIN_ID });
+
+    const res = await updateMember(
+      new NextRequest("http://localhost/", { method: "PATCH", body: "{}", headers: { "content-type": "application/json" } }),
+      { params: Promise.resolve({ id: ORG_ID, adminId: ADMIN_ID_2 }) },
+    );
+    expect(res.status).toBe(400);
   });
 
   it("non-owner cannot update permissions", async () => {

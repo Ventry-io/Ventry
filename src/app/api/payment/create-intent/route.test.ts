@@ -9,6 +9,7 @@ vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
     payment: {
       findUnique: vi.fn(),
+      update: vi.fn(),
     },
   },
 }));
@@ -17,6 +18,7 @@ vi.mock("@/lib/stripe", () => ({
   stripe: {
     paymentIntents: {
       create: vi.fn(),
+      cancel: vi.fn().mockResolvedValue({}),
     },
   },
   calculatePlatformFeeAmount: (amountInCents: number) => {
@@ -48,6 +50,7 @@ describe("App Router: /api/payment/create-intent", () => {
     vi.clearAllMocks();
     delete process.env.PLATFORM_FEE_PERCENT;
     mockedShouldApplyFee.mockResolvedValue(true);
+    (stripe.paymentIntents.cancel as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({});
   });
 
   afterEach(() => {
@@ -89,11 +92,23 @@ describe("App Router: /api/payment/create-intent", () => {
     expect(await response.json()).toEqual({ error: "Forbidden" });
   });
 
+  it("refuses to create an intent for a payment that is not pending", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockedFindPayment.mockResolvedValue({ id: "payment-1", userId: "user-1", paymentStatus: "COMPLETED", registration: { event: {} } });
+    const response = await createIntentRoute.POST(new NextRequest("http://localhost/api/payment/create-intent", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ paymentId: "payment-1" }),
+    }));
+    expect(response.status).toBe(409);
+    expect(mockedCreateIntent).not.toHaveBeenCalled();
+  });
+
   it("creates a payment intent and routes funds to the event owner when connected", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
       amount: 49.99,
+      paymentStatus: "PENDING",
+      stripePaymentIntentId: "pi_old",
       currency: "EUR",
       registrationId: "registration-1",
       userId: "user-1",
@@ -106,7 +121,7 @@ describe("App Router: /api/payment/create-intent", () => {
         },
       },
     });
-    mockedCreateIntent.mockResolvedValue({ client_secret: "pi_secret_123" });
+    mockedCreateIntent.mockResolvedValue({ id: "pi_new", client_secret: "pi_secret_123" });
 
     const response = await createIntentRoute.POST(
       new NextRequest("http://localhost/api/payment/create-intent", {
@@ -118,6 +133,9 @@ describe("App Router: /api/payment/create-intent", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ clientSecret: "pi_secret_123" });
+    // #180: the stale intent is cancelled and only the new one may complete this payment.
+    expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith("pi_old");
+    expect(prisma.payment.update).toHaveBeenCalledWith({ where: { id: "payment-1" }, data: { stripePaymentIntentId: "pi_new" } });
     expect(mockedCreateIntent).toHaveBeenCalledWith({
       amount: 4999,
       currency: "eur",
@@ -143,6 +161,7 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
       amount: 49.99,
+      paymentStatus: "PENDING",
       currency: "EUR",
       registrationId: "registration-1",
       userId: "user-1",
@@ -182,6 +201,7 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
       amount: 49.99,
+      paymentStatus: "PENDING",
       currency: "EUR",
       registrationId: "registration-1",
       userId: "user-1",

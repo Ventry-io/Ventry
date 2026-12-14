@@ -63,7 +63,8 @@ export async function POST(req: NextRequest) {
     let fileName: string;
 
     if (file.type === "image/gif") {
-      processedBuffer = bytes;
+      // Re-encode so only a real GIF (no trailing payload, no metadata) is stored.
+      processedBuffer = await sharp(bytes, { animated: true, limitInputPixels: 40_000_000 }).gif().toBuffer();
       fileName = `community-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.gif`;
     } else {
       processedBuffer = await sharp(bytes)

@@ -1,4 +1,7 @@
 import ErrorCorrectLevel from "qr.js/lib/ErrorCorrectLevel";
+import { escapeHtml } from "@/lib/helpers/html";
+import { ticketQrToken } from "@/lib/tickets/qr-token";
+import { fetchImageBytes, isOAuthAvatarUrl } from "@/lib/helpers/fetch-image";
 import QRCodeGenerator from "qr.js/lib/QRCode";
 import sharp from "sharp";
 import type { Prisma } from "@/generated/prisma";
@@ -9,15 +12,6 @@ import type { BadgeAttendeeQuery, BadgeElement, BadgeTemplateInput } from "@/typ
 
 const PRINT_SCALE = 4;
 const SHAPE_ELEMENT_TYPES = new Set(["rectangle", "ellipse", "line"]);
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
 
 function escapeAttr(value: string) {
   return escapeHtml(value);
@@ -172,6 +166,7 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
       id: registration.id,
       registrationId: registration.id,
       ticketId: registration.ticketId,
+      qrToken: ticketQrToken(eventId, registration.ticketId),
       status: registration.status,
       displayName: registration.user.name || registration.user.legalName || registration.user.email,
       legalName: registration.user.legalName,
@@ -394,29 +389,13 @@ async function badgeImageDataUrl(imageUrl: string) {
   const url = new URL(imageUrl);
   const storageOrigin = process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : null;
   const storageImage = url.origin === storageOrigin && url.pathname.startsWith("/storage/v1/object/");
-  const profileImage = url.protocol === "https:" && !url.port &&
-    ["lh3.googleusercontent.com", "avatars.githubusercontent.com"].includes(url.hostname);
+  const profileImage = isOAuthAvatarUrl(imageUrl);
   if (url.username || url.password || (!storageImage && !profileImage)) {
     throw new BadgeImageError("PNG images must use uploaded media or supported profile images. Use the print view for external image URLs.");
   }
   try {
-    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10_000) });
-    if (!response.ok || !response.body) throw new Error("Image unavailable");
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > 10 * 1024 * 1024) throw new Error("Image too large");
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel();
-    }
-    const { data, info } = await sharp(Buffer.concat(chunks), { limitInputPixels: 40_000_000 }).resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+    const bytes = await fetchImageBytes(url, 10 * 1024 * 1024);
+    const { data, info } = await sharp(bytes, { limitInputPixels: 40_000_000 }).resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
     return { href: `data:image/png;base64,${data.toString("base64")}`, width: info.width, height: info.height };
   } catch {
     throw new BadgeImageError("Could not load a badge image for PNG export. Check the image or use the print view.");

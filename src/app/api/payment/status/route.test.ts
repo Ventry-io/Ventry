@@ -13,30 +13,16 @@ vi.mock("@/lib/stripe", () => ({
   },
 }));
 
-vi.mock("@/lib/prisma/prisma", () => ({
-  prisma: {
-    payment: {
-      findUnique: vi.fn(),
-      update: vi.fn(),
-    },
-    registration: {
-      update: vi.fn(),
-    },
-    $transaction: vi.fn(),
-  },
-}));
+vi.mock("@/lib/payments/confirm", () => ({ confirmPaymentFromIntent: vi.fn() }));
 
 import * as paymentStatusRoute from "@/app/api/payment/status/route";
 import { getSession } from "@/lib/auth/session";
-import { prisma } from "@/lib/prisma/prisma";
+import { confirmPaymentFromIntent } from "@/lib/payments/confirm";
 import { stripe } from "@/lib/stripe";
 
 const mockedGetSession = getSession as unknown as ReturnType<typeof vi.fn>;
 const mockedRetrieveIntent = stripe.paymentIntents.retrieve as unknown as ReturnType<typeof vi.fn>;
-const mockedFindPayment = prisma.payment.findUnique as unknown as ReturnType<typeof vi.fn>;
-const mockedUpdatePayment = prisma.payment.update as unknown as ReturnType<typeof vi.fn>;
-const mockedUpdateRegistration = prisma.registration.update as unknown as ReturnType<typeof vi.fn>;
-const mockedTransaction = prisma.$transaction as unknown as ReturnType<typeof vi.fn>;
+const mockedConfirm = confirmPaymentFromIntent as unknown as ReturnType<typeof vi.fn>;
 
 describe("App Router: /api/payment/status", () => {
   beforeEach(() => {
@@ -82,33 +68,11 @@ describe("App Router: /api/payment/status", () => {
         registrationId: "registration-1",
       },
     });
-    mockedFindPayment.mockResolvedValue({ paymentStatus: "PENDING" });
-    mockedUpdatePayment.mockImplementation(({ where, data }) => ({ where, data }));
-    mockedUpdateRegistration.mockImplementation(({ where, data }) => ({ where, data }));
-    mockedTransaction.mockResolvedValue(undefined);
-
     const response = await paymentStatusRoute.GET(
       new NextRequest("http://localhost/api/payment/status?payment_intent=pi_123"),
     );
 
     expect(response.status).toBe(200);
-    expect(mockedUpdatePayment).toHaveBeenCalledWith({
-      where: { id: "payment-1" },
-      data: { paymentStatus: "COMPLETED" },
-    });
-    expect(mockedUpdateRegistration).toHaveBeenCalledWith({
-      where: { id: "registration-1" },
-      data: { status: "CONFIRMED" },
-    });
-    expect(mockedTransaction).toHaveBeenCalledWith([
-      {
-        where: { id: "payment-1" },
-        data: { paymentStatus: "COMPLETED" },
-      },
-      {
-        where: { id: "registration-1" },
-        data: { status: "CONFIRMED" },
-      },
-    ]);
+    expect(mockedConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: "pi_123" }));
   });
 });

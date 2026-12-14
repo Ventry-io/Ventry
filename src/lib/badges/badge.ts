@@ -5,6 +5,8 @@ export type BadgeAttendee = {
   id: string;
   registrationId: string;
   ticketId: number;
+  /** Signed QR token (server-side ticketQrToken). Missing in designer previews, which get an invalid code. */
+  qrToken?: string;
   status: "PENDING" | "APPROVED" | "CONFIRMED" | "CANCELLED" | "WAITLISTED";
   displayName: string;
   legalName: string | null;
@@ -193,7 +195,7 @@ export function getBadgeElementValue(element: BadgeElement, attendee: BadgeAtten
     case "staticText":
       return element.staticText || "";
     case "qrCode":
-      return formatTicketQrPayload({ eventId, ticketId: attendee.ticketId });
+      return formatTicketQrPayload({ eventId, ticketId: attendee.ticketId, token: attendee.qrToken ?? "PREVIEW-not-a-valid-ticket" });
     case "photo":
       return attendee.photoUrl || "";
     case "image":

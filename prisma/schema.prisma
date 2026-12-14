@@ -243,7 +243,7 @@ model Event {
   pageDesignPublishedAt DateTime?
   requiresHotel       Boolean         @default(false)
   requireApproval     Boolean         @default(false)
-  scanOnce            Boolean         @default(false)
+  scanOnce            Boolean         @default(true)
   organizationId      String?
   communityEnabled    Boolean         @default(false)
   communityOpenAfterEnd Boolean       @default(true)
@@ -472,6 +472,8 @@ model Payment {
   currency        String
   paymentStatus   PaymentStatus @default(PENDING)
   paymentProvider String?
+  /// The only Stripe PaymentIntent allowed to complete this payment (#180).
+  stripePaymentIntentId String? @unique
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   registrationId  String

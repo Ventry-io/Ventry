@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { appUrl } from "@/lib/app-url";
 import EventMessageMail from "@/components/emails/EventMessageMail";
 import { authorizeCommunications } from "@/lib/communications/http";
 import { messageSchema } from "@/lib/communications/schemas";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const event = await prisma.event.findUniqueOrThrow({ where: { id: access.eventId }, select: { name: true } });
     const values = { name: "Sample Attendee", eventName: event.name, ticketId: "1234" };
-    const baseUrl = process.env.BETTER_AUTH_URL ?? "";
+    const baseUrl = appUrl();
     const subject = `[TEST] ${renderTemplate(parsed.data.subject, values)}`;
     const html = await renderComponentToHTML(EventMessageMail, {
       eventName: event.name,

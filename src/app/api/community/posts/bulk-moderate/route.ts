@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
 
   const { eventId, postIds, action, reason } = parsed.data;
 
-  const auth = await checkEventAdminAuth(eventId, req.headers);
+  const auth = await checkEventAdminAuth(eventId, req.headers, "COMMUNITY", true);
   if (!auth.authorized) {
     return NextResponse.json({ error: auth.error }, { status: 403 });
   }

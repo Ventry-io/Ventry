@@ -34,6 +34,7 @@ vi.mock('@/lib/prisma/prisma', () => {
     },
     event: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
     $transaction: vi.fn(),
     registration: {
@@ -73,7 +74,7 @@ import { prisma } from '@/lib/prisma/prisma';
 // Use a utility type for DeepMockProxy if available or build a compatible shape
 type MockPrismaClient = {
   user: { findUnique: ReturnType<typeof vi.fn> };
-  event: { findUnique: ReturnType<typeof vi.fn> };
+  event: { findUnique: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
   registration: {
     findUnique: ReturnType<typeof vi.fn>;
@@ -198,6 +199,7 @@ describe('Capacity Limit Integration Test', () => {
       // Return fresh state every time
       return mockDb.event;
     });
+    prismaMock.event.findFirst.mockImplementation(async () => mockDb.event);
 
     prismaMock.registration.findUnique.mockImplementation(async ({ where }: { where: { userId_eventId: { userId: string, eventId: number } } }) => {
       const found = mockDb.registration.find(r => 

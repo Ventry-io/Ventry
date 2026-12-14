@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma/prisma";
+import { fetchImageBytes, isOAuthAvatarUrl } from "@/lib/helpers/fetch-image";
 import * as supa from "../supabase";
 import { USER_CONFIG } from "@/lib/config";
 import { buildJpegCompressionCandidate, isStorageSizeError } from "@/lib/images/compression";
@@ -127,15 +128,9 @@ export async function add(props: AddProfilePictureParams) {
  * pass through a client-supplied URL here, or this becomes an SSRF vector.
  */
 export async function importOAuthProfilePicture(userId: string, imageUrl: string) {
-    const response = await fetch(imageUrl);
-    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
-        throw new Error(`Unable to fetch OAuth avatar (status ${response.status})`);
-    }
-
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > MAX_IMPORT_BYTES) {
-        throw new Error("OAuth avatar exceeds size limit");
-    }
+    // user.image is client-writable via better-auth /update-user, so the DB value is not trusted either (#183).
+    if (!isOAuthAvatarUrl(imageUrl)) throw new Error("Avatar host is not allowed");
+    const bytes = await fetchImageBytes(imageUrl, MAX_IMPORT_BYTES);
 
     const fileName = `profile-${Date.now()}-${Math.random().toString(36).substring(7)}.jpg`;
 

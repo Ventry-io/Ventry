@@ -63,8 +63,36 @@ try {
   process.exit(1);
 }
 
+const BASE_SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "geolocation=(), microphone=(), camera=(self)" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        // Pages. ponytail: no script-src yet; a nonce CSP forces dynamic rendering, which fights cacheComponents.
+        // Upgrade path: nonce via proxy.ts once pages render dynamically, then drop 'unsafe-inline'.
+        source: "/:path*",
+        headers: [
+          ...BASE_SECURITY_HEADERS,
+          { key: "Content-Security-Policy", value: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'" },
+        ],
+      },
+      {
+        // API responses are JSON or printable HTML (badges): never run script there (#177).
+        source: "/api/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; font-src * data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" },
+        ],
+      },
+    ];
+  },
   allowedDevOrigins: ['localhost', 'local.dev', 'ventry.localhost'],
   cacheComponents: true,
   experimental: {

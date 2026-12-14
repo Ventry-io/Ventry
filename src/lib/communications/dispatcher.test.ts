@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma/prisma", () => {
+  const prisma = {
     communicationCampaign: { findMany: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
     communicationDelivery: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), createMany: vi.fn(), count: vi.fn(), groupBy: vi.fn() },
     registration: { findMany: vi.fn(), findFirst: vi.fn() },
-  },
-}));
+    // Claim runs in one transaction (#172.1); the mock passes itself as the tx client.
+    $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+  };
+  return { prisma };
+});
 vi.mock("@/lib/mail", () => ({ sendMail: vi.fn() }));
 vi.mock("@/lib/notifications", () => ({ createNotification: vi.fn() }));
 vi.mock("@/lib/telegram/send", () => ({ sendTelegramToUser: vi.fn() }));
@@ -91,7 +94,7 @@ describe("processDeliveries", () => {
     await processDeliveries("https://ventry.test");
     expect(mockedSendMail).toHaveBeenCalledWith("ada@example.com", "Hi Ada", "<html/>", expect.objectContaining({
       messageId: "<d1@ventry.test>",
-      headers: { "List-Unsubscribe": expect.stringContaining("/api/communications/unsubscribe?registrationId=r1&token=") },
+      headers: { "List-Unsubscribe": expect.stringContaining("/api/communications/unsubscribe?registrationId=r1&token="), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
     }));
     expect(m.communicationDelivery.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT", providerMessageId: "m-1" }) }));
   });

@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma/prisma";
 import { notFound } from "next/navigation";
 import { canEditEvent, getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
-import { calculateMaximumStaySurcharge, normalizeStayPolicy, resolveAccommodationHotels } from "@/lib/events/accommodation";
+import { calculateMaximumStaySurchargeCents, normalizeStayPolicy, resolveAccommodationHotels } from "@/lib/events/accommodation";
 import {
   Container,
   Box,
@@ -29,6 +29,7 @@ import { loadTelegramFeeds } from "@/lib/events/telegram";
 import { buildSiteCss, storageHost } from "@/lib/events/page-css";
 import { normalizeEventPage } from "@/types/schemas/event/page";
 import { ticketPriceLabel } from "@/lib/events/pricing";
+import { centsToEuros } from "@/lib/money";
 import EventRegistrationStatus from "@/components/events/EventRegistrationStatus";
 import { qrTokenIfEligible } from "@/lib/tickets/qr-token";
 import RegistrationCountdown from "@/components/events/RegistrationCountdown";
@@ -140,7 +141,7 @@ async function EventDetailPageContent({
   const serializedProducts = event.products.map(p => ({
     id: p.id,
     name: p.name,
-    price: p.price,
+    priceCents: p.priceCents,
     description: p.description,
     type: p.type as SerializedProduct['type'],
     capacity: p.capacity,
@@ -160,7 +161,7 @@ async function EventDetailPageContent({
     event.startDate,
     event.endDate
   );
-  const maximumStaySurcharge = calculateMaximumStaySurcharge(
+  const maximumStaySurchargeCents = calculateMaximumStaySurchargeCents(
     stayPolicy,
     serializedProducts,
     event.location?.name || event.name,
@@ -350,7 +351,7 @@ async function EventDetailPageContent({
                       <Typography variant="subtitle2">Price Range</Typography>
                       <Typography variant="body2" color="text.secondary">
                         {priceLabel || 'No ticket prices listed'}
-                        {maximumStaySurcharge > 0 && <Typography component="span" variant="caption" display="block">+ Optional Hotel Extras (up to {maximumStaySurcharge}€)</Typography>}
+                        {maximumStaySurchargeCents > 0 && <Typography component="span" variant="caption" display="block">+ Optional Hotel Extras (up to {centsToEuros(maximumStaySurchargeCents)}€)</Typography>}
                       </Typography>
                     </Box>
                   </Box>
@@ -365,7 +366,7 @@ async function EventDetailPageContent({
                       ...omitInternalRegistrationFields(registration),
                       expiresAt: registration.expiresAt?.toISOString(),
                       qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, requireApproval: event.requireApproval }),
-                    } as unknown as { id: string; status: string; ticketId: number; expiresAt?: string; qrToken: string | null; payments: { id: string; amount: number; paymentStatus: string; paymentProvider: string }[] }} 
+                    } as unknown as { id: string; status: string; ticketId: number; expiresAt?: string; qrToken: string | null; payments: { id: string; amountCents: number; paymentStatus: string; paymentProvider: string }[] }} 
                     event={serializedEvent}
                   />
                 ) : (

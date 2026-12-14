@@ -163,7 +163,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "Basic",
                             description: "Basic ticket",
-                            price: 100,
+                            priceCents: 10000,
                             type: "TICKET",
                             capacity: 50
                         }),
@@ -171,7 +171,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "T-Shirt",
                             description: "Merch addon",
-                            price: 25,
+                            priceCents: 2500,
                             type: "ADDON",
                             capacity: 100
                         }),
@@ -179,7 +179,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "Standard Room",
                             description: "Hotel room",
-                            price: 199,
+                            priceCents: 19900,
                             type: "ACCOMMODATION",
                             capacity: 20
                         })
@@ -211,7 +211,7 @@ describe("App Router: /api/admin/event", () => {
             samePolicyAcrossHotels: false,
             hotels: [],
         });
-        expect(data.products.create).toEqual([expect.objectContaining({ type: "TICKET", price: 100 })]);
+        expect(data.products.create).toEqual([expect.objectContaining({ type: "TICKET", priceCents: 10000 })]);
     });
 
     it("repairs a drifted Event id sequence and retries event creation once", async () => {

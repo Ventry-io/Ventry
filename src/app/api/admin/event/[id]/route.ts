@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma";
 import { forbiddenResponse } from "@/lib/auth/admin";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { deleteEventMedia } from "@/lib/supabase";
+import { eurosToCents } from "@/lib/money";
 import { adminUpdateEventSchema } from "@/types/schemas/event/admin";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
@@ -69,12 +70,12 @@ export async function PATCH(
         // Same split as registration PATCH (rule 16): plain WRITE access may edit texts, not prices, approval or hotel.
         const current = await prisma.event.findUnique({
             where: { id },
-            select: { requireApproval: true, stayPolicy: true, products: { select: { id: true, price: true, capacity: true } } },
+            select: { requireApproval: true, stayPolicy: true, products: { select: { id: true, priceCents: true, capacity: true } } },
         });
         if (!current) return NextResponse.json({ error: "Event not found" }, { status: 404 });
         const priceChanged = validatedData.products?.some((p) => {
             const before = current.products.find((c) => c.id === p.id);
-            return before ? before.price !== p.price || before.capacity !== p.capacity : p.price > 0;
+            return before ? before.priceCents !== eurosToCents(p.price) || before.capacity !== p.capacity : p.price > 0;
         });
         const needed = [
             priceChanged && "STRIPE_FINANCES",
@@ -117,7 +118,7 @@ export async function PATCH(
                     products: {
                         deleteMany: { id: { notIn: products.flatMap(product => product.id ? [product.id] : []) } },
                         upsert: products.map(p => {
-                            const data = { name: p.name, description: p.description, price: p.price, type: p.type, capacity: p.capacity, order: p.order, minOccupants: p.minOccupants, maxOccupants: p.maxOccupants };
+                            const data = { name: p.name, description: p.description, priceCents: eurosToCents(p.price), type: p.type, capacity: p.capacity, order: p.order, minOccupants: p.minOccupants, maxOccupants: p.maxOccupants };
                             return { where: { id: p.id || "" }, create: { ...data, ...(p.id ? { id: p.id } : {}) }, update: data };
                         })
                     }

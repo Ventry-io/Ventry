@@ -8,7 +8,6 @@ import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
 import { registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
-import { toMoney } from "@/lib/payments/confirm";
 
 const availabilityEventInclude = {
     products: {
@@ -18,7 +17,7 @@ const availabilityEventInclude = {
             type: true,
             capacity: true,
             soldCount: true,
-            price: true,
+            priceCents: true,
         },
         orderBy: {
             createdAt: "asc" as const,
@@ -92,7 +91,7 @@ export async function GET(
             id: p.id,
             name: p.name,
             type: p.type,
-            price: p.price,
+            priceCents: p.priceCents,
             capacity: p.capacity,
             sold: p.soldCount,
             remaining: p.capacity === null ? 'Unlimited' : Math.max(0, p.capacity - p.soldCount),
@@ -174,7 +173,7 @@ export async function POST(
         // Categorize results
         const confirmedProductIds: string[] = [];
         const waitlistProductIds: string[] = [];
-        let totalAmount = 0;
+        let totalCents = 0;
 
         for (const product of validProducts) {
             if (product.capacity !== null) {
@@ -184,7 +183,7 @@ export async function POST(
                 if (hasStock) {
                     reservedItems.push(product.id);
                     confirmedProductIds.push(product.id);
-                    totalAmount += product.price;
+                    totalCents += product.priceCents;
                 } else {
                     if (!product.allowWaitlist) {
                         throw new Error(`Product "${product.name}" is sold out.`);
@@ -194,7 +193,7 @@ export async function POST(
             } else {
                 // Unlimited
                 confirmedProductIds.push(product.id);
-                totalAmount += product.price;
+                totalCents += product.priceCents;
             }
         }
 
@@ -203,13 +202,13 @@ export async function POST(
             await Promise.all(reservedItems.map(id => incrementProductStock(id)));
             reservedItems.length = 0;
             waitlistProductIds.push(...confirmedProductIds.splice(0));
-            totalAmount = 0;
+            totalCents = 0;
         }
 
         const serializedProducts = event.products.map(product => ({
             id: product.id,
             name: product.name,
-            price: product.price,
+            priceCents: product.priceCents,
             description: product.description,
             type: product.type,
             capacity: product.capacity,
@@ -223,7 +222,7 @@ export async function POST(
             event.endDate
         );
         const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
-        totalAmount = toMoney(totalAmount + stay.fee);
+        totalCents += stay.feeCents;
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);
@@ -259,7 +258,7 @@ export async function POST(
 
             const isFullyWaitlisted = confirmedProductIds.length === 0 && waitlistProductIds.length > 0;
             // Free and no approval needed: confirmed right away. As PENDING it would expire at the payment deadline.
-            const isFreeConfirmed = !isFullyWaitlisted && totalAmount === 0 && !requiresApprovalBeforePayment;
+            const isFreeConfirmed = !isFullyWaitlisted && totalCents === 0 && !requiresApprovalBeforePayment;
             const status = isFullyWaitlisted ? 'WAITLISTED' : isFreeConfirmed ? 'CONFIRMED' : 'PENDING';
             const selectedTicketId = validProducts.find((product) => product.type === "TICKET")?.id;
             const nextExpiresAt = requiresApprovalBeforePayment || isFreeConfirmed ? null : expiresAt;
@@ -332,7 +331,7 @@ export async function POST(
                     data: {
                         registrationId: reg.id,
                         productId: pid,
-                        priceAtBooking: p.price
+                        priceAtBookingCents: p.priceCents
                     }
                 });
                 
@@ -365,12 +364,12 @@ export async function POST(
             }
 
             let payment = null;
-              if (totalAmount > 0 && !isFullyWaitlisted && !requiresApprovalBeforePayment) {
+              if (totalCents > 0 && !isFullyWaitlisted && !requiresApprovalBeforePayment) {
                  payment = await tx.payment.create({
                     data: {
                         userId: session.user.id,
                         registrationId: reg.id,
-                        amount: totalAmount,
+                        amountCents: totalCents,
                         currency: 'EUR',
                         paymentStatus: 'PENDING',
                         paymentProvider: 'STRIPE'

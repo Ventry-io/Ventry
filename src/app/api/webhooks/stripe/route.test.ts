@@ -31,7 +31,7 @@ const mockedFindPayment = prisma.payment.findUnique as unknown as ReturnType<typ
 const mockedUpdatePayment = prisma.payment.updateMany as unknown as ReturnType<typeof vi.fn>;
 const mockedUpdateRegistration = prisma.registration.updateMany as unknown as ReturnType<typeof vi.fn>;
 
-const storedPayment = { id: "payment-1", amount: 1440, currency: "EUR", paymentStatus: "PENDING", stripePaymentIntentId: "pi_current", registrationId: "registration-1" };
+const storedPayment = { id: "payment-1", amountCents: 144000, currency: "EUR", paymentStatus: "PENDING", stripePaymentIntentId: "pi_current", registrationId: "registration-1" };
 const intent = (overrides: Record<string, unknown> = {}) => ({
   id: "pi_current", status: "succeeded", amount_received: 144000, currency: "eur",
   metadata: { paymentId: "payment-1", registrationId: "registration-1" }, ...overrides,
@@ -103,7 +103,7 @@ describe("App Router: /api/webhooks/stripe", () => {
 
     expect(response.status).toBe(200);
     expect(mockedUpdatePayment).toHaveBeenCalledWith({
-      where: { id: "payment-1", paymentStatus: "PENDING", amount: 1440, stripePaymentIntentId: "pi_current" },
+      where: { id: "payment-1", paymentStatus: "PENDING", amountCents: 144000, stripePaymentIntentId: "pi_current" },
       data: { paymentStatus: "COMPLETED" },
     });
     expect(mockedUpdateRegistration).toHaveBeenCalledWith({

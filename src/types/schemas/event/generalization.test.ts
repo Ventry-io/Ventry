@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adminCreateEventSchema, adminUpdateEventSchema } from "./admin";
 import { StayPolicySchema } from "./accommodation";
-import { normalizeStayPolicy, resolveAccommodationHotels, resolveStayFee } from "@/lib/events/accommodation";
+import { normalizeStayPolicy, resolveAccommodationHotels, resolveStayFeeCents } from "@/lib/events/accommodation";
 
 const event = {
   name: "Community workshop",
@@ -40,7 +40,7 @@ describe("Event configuration independent of convention format", () => {
       main: { checkIn: new Date("2027-05-01"), checkOut: new Date("2027-05-02") },
       earlyArrival: { ...hotel.stayPolicy.earlyArrival, from: new Date("2027-04-30") },
     } });
-    expect(resolveStayFee(parsed.stayPolicy.hotels[0].stayPolicy.earlyArrival, 100)).toBe(25);
+    expect(resolveStayFeeCents(parsed.stayPolicy.hotels[0].stayPolicy.earlyArrival, 10000)).toBe(2500);
   });
 
   it("does not inject a hotel policy into partial updates", () => {
@@ -68,11 +68,11 @@ describe("Event configuration independent of convention format", () => {
   });
 
   it("continues resolving legacy hotel policies and booked room references", () => {
-    const products = [{ id: "room", name: "Room", price: 100, description: null, type: "ACCOMMODATION" as const }];
+    const products = [{ id: "room", name: "Room", priceCents: 10000, description: null, type: "ACCOMMODATION" as const }];
     const hotels = resolveAccommodationHotels(hotel.stayPolicy, products, "Legacy Hotel");
     expect(hotels[0].name).toBe("Legacy Hotel");
     expect(hotels[0].roomTypeProductIds).toEqual(["room"]);
     expect(hotels[0].roomTypes).toEqual(products);
-    expect(resolveStayFee(hotels[0].stayPolicy.earlyArrival, 100)).toBe(25);
+    expect(resolveStayFeeCents(hotels[0].stayPolicy.earlyArrival, 10000)).toBe(2500);
   });
 });

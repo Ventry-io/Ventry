@@ -89,7 +89,7 @@ async function RegisterEventPageContent({
     products: event.products.map(p => ({
       id: p.id,
       name: p.name,
-      price: p.price,
+      priceCents: p.priceCents,
       description: p.description,
       type: p.type,
       capacity: p.capacity
@@ -99,7 +99,7 @@ async function RegisterEventPageContent({
       event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct["type"],
         capacity: p.capacity
@@ -148,7 +148,7 @@ async function RegisterEventPageContent({
           }[];
           payments: {
             id: string;
-            amount: number;
+            amountCents: number;
             paymentStatus: string;
           }[];
         }}

@@ -5,7 +5,6 @@ import { Prisma } from "@/generated/prisma";
 import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
 import { type RegistrationPreferences, registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
-import { toMoney } from "@/lib/payments/confirm";
 
 type UpdateMode = "full" | "extras";
 
@@ -84,7 +83,7 @@ export async function PATCH(
         const serializedProducts = event.products.map((product) => ({
             id: product.id,
             name: product.name,
-            price: product.price,
+            priceCents: product.priceCents,
             description: product.description,
             type: product.type,
             capacity: product.capacity,
@@ -281,7 +280,7 @@ export async function PATCH(
                             data: {
                                 registrationId: existingRegistration.id,
                                 productId: addedId,
-                                priceAtBooking: product.price
+                                priceAtBookingCents: product.priceCents
                             }
                         });
                         addedConfirmedIds.push(addedId);
@@ -302,7 +301,7 @@ export async function PATCH(
                         data: {
                             registrationId: existingRegistration.id,
                             productId: addedId,
-                            priceAtBooking: product.price
+                            priceAtBookingCents: product.priceCents
                         }
                     });
                     await tx.product.update({
@@ -339,13 +338,13 @@ export async function PATCH(
                 .filter((product): product is NonNullable<typeof event.products[number]> => Boolean(product));
 
             const stay = resolveStay(finalConfirmedProducts, { earlyArrival: nextEarlyArrival, lateDeparture: nextLateDeparture }, { ...event, stayPolicy }, serializedProducts);
-            const stayFeeTotal = hasCompletedPayment ? 0 : stay.fee;
+            const stayFeeCents = hasCompletedPayment ? 0 : stay.feeCents;
 
-            const currentSelectionTotal = toMoney(finalConfirmedProducts.reduce((sum, product) => sum + product.price, 0) + stayFeeTotal);
-            const additionalCharge = toMoney(addedConfirmedIds
+            const selectionCents = finalConfirmedProducts.reduce((sum, product) => sum + product.priceCents, 0) + stayFeeCents;
+            const additionalCents = addedConfirmedIds
                 .map((id) => productById.get(id))
                 .filter((product): product is NonNullable<typeof event.products[number]> => Boolean(product))
-                .reduce((sum, product) => sum + product.price, 0));
+                .reduce((sum, product) => sum + product.priceCents, 0);
 
             let paymentId: string | null = null;
             let nextExpiresAt: Date | null = existingRegistration.expiresAt;
@@ -356,12 +355,12 @@ export async function PATCH(
                 }
                 nextExpiresAt = null;
             } else if (hasCompletedPayment) {
-                if (additionalCharge > 0) {
+                if (additionalCents > 0) {
                     if (pendingPayment) {
                         const updatedPayment = await tx.payment.update({
                             where: { id: pendingPayment.id },
                             data: {
-                                amount: toMoney(pendingPayment.amount + additionalCharge)
+                                amountCents: pendingPayment.amountCents + additionalCents
                             }
                         });
                         paymentId = updatedPayment.id;
@@ -370,7 +369,7 @@ export async function PATCH(
                             data: {
                                 userId: session.user.id,
                                 registrationId: existingRegistration.id,
-                                amount: additionalCharge,
+                                amountCents: additionalCents,
                                 currency: "EUR",
                                 paymentStatus: "PENDING",
                                 paymentProvider: "STRIPE"
@@ -380,12 +379,12 @@ export async function PATCH(
                     }
                     nextExpiresAt = event.paymentDeadline;
                 }
-            } else if (currentSelectionTotal > 0) {
+            } else if (selectionCents > 0) {
                 if (pendingPayment) {
                     const updatedPayment = await tx.payment.update({
                         where: { id: pendingPayment.id },
                         data: {
-                            amount: currentSelectionTotal
+                            amountCents: selectionCents
                         }
                     });
                     paymentId = updatedPayment.id;
@@ -394,7 +393,7 @@ export async function PATCH(
                         data: {
                             userId: session.user.id,
                             registrationId: existingRegistration.id,
-                            amount: currentSelectionTotal,
+                            amountCents: selectionCents,
                             currency: "EUR",
                             paymentStatus: "PENDING",
                             paymentProvider: "STRIPE"
@@ -417,7 +416,7 @@ export async function PATCH(
                     ? existingRegistration.status
                     : (finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0) || finalWaitlistIds.some((id) => productById.get(id)?.type === "TICKET")
                         ? "WAITLISTED"
-                        : currentSelectionTotal === 0 && !approvalPending
+                        : selectionCents === 0 && !approvalPending
                             ? "CONFIRMED"
                             : "PENDING";
 

@@ -63,7 +63,7 @@ export async function GET(req: NextRequest) {
                             select: {
                                 id: true,
                                 name: true,
-                                price: true,
+                                priceCents: true,
                                 type: true
                             }
                         }
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
                             select: {
                                 id: true,
                                 name: true,
-                                price: true,
+                                priceCents: true,
                                 type: true
                             }
                         }

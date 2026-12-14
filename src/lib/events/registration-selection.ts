@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { findHotelByRoomProductId, resolveStayFee } from "@/lib/events/accommodation";
+import { findHotelByRoomProductId, resolveStayFeeCents } from "@/lib/events/accommodation";
 import type { SerializedProduct } from "@/types/event";
 
 /** Attendee-writable preference fields. Unknown keys are dropped; productId/productIds are set by the server (#197). */
@@ -26,7 +26,7 @@ export function selectionError(products: Array<{ type: string }>, event: { requi
   return null;
 }
 
-type StayProduct = { id: string; type: string; price: number };
+type StayProduct = { id: string; type: string; priceCents: number };
 type StayEvent = { stayPolicy: unknown; name: string; startDate: Date; endDate: Date };
 
 /**
@@ -43,8 +43,8 @@ export function resolveStay(
   const hotel = findHotelByRoomProductId(event.stayPolicy, room?.id, allProducts, event.name, event.startDate, event.endDate);
   const earlyArrival = Boolean(wanted.earlyArrival && hotel?.stayPolicy.earlyArrival.enabled);
   const lateDeparture = Boolean(wanted.lateDeparture && hotel?.stayPolicy.lateDeparture.enabled);
-  const fee =
-    (earlyArrival ? resolveStayFee(hotel?.stayPolicy.earlyArrival, room?.price ?? 0) : 0) +
-    (lateDeparture ? resolveStayFee(hotel?.stayPolicy.lateDeparture, room?.price ?? 0) : 0);
-  return { accommodationId: room?.id, earlyArrival, lateDeparture, fee };
+  const feeCents =
+    (earlyArrival ? resolveStayFeeCents(hotel?.stayPolicy.earlyArrival, room?.priceCents ?? 0) : 0) +
+    (lateDeparture ? resolveStayFeeCents(hotel?.stayPolicy.lateDeparture, room?.priceCents ?? 0) : 0);
+  return { accommodationId: room?.id, earlyArrival, lateDeparture, feeCents };
 }

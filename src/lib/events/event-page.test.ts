@@ -9,17 +9,17 @@ import { ProductSchema } from "@/types/schemas/event/base";
 describe("ticket prices", () => {
   it.each([
     [[], null],
-    [[{ type: "ADDON", price: 0 }], null],
-    [[{ type: "TICKET", price: null }], null],
+    [[{ type: "ADDON", priceCents: 0 }], null],
+    [[{ type: "TICKET", priceCents: null }], null],
     [[{ type: "TICKET" }], null],
-    [[{ type: "TICKET", price: Number.NaN }], null],
-    [[{ type: "TICKET", price: 0 }, { type: "ACCOMMODATION", price: 100 }], "Das Event ist free"],
-    [[{ type: "TICKET", price: 0 }, { type: "TICKET", price: 10 }], "0,00 € – 10,00 €"],
-    [[{ type: "TICKET", price: 10 }], "10,00 €"],
+    [[{ type: "TICKET", priceCents: Number.NaN }], null],
+    [[{ type: "TICKET", priceCents: 0 }, { type: "ACCOMMODATION", priceCents: 10000 }], "Das Event ist free"],
+    [[{ type: "TICKET", priceCents: 0 }, { type: "TICKET", priceCents: 1000 }], "0,00 € – 10,00 €"],
+    [[{ type: "TICKET", priceCents: 1000 }], "10,00 €"],
   ])("formats only known admission prices: %j", (products, label) => {
     expect(ticketPriceLabel(products)).toBe(label);
   });
-  it("supports English", () => expect(ticketPriceLabel([{ type: "TICKET", price: 0 }], "en")).toBe("This event is free"));
+  it("supports English", () => expect(ticketPriceLabel([{ type: "TICKET", priceCents: 0 }], "en")).toBe("This event is free"));
   it.each([null, undefined, "", " ", false, []])("does not coerce missing or invalid ticket prices to zero: %j", price => {
     expect(ProductSchema.safeParse({ name: "Admission", type: "TICKET", price }).success).toBe(false);
   });

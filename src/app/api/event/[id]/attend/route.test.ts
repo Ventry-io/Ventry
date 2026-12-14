@@ -31,7 +31,7 @@ vi.mock("@/lib/events/registration-capacity", () => ({
 vi.mock("@/lib/events/accommodation", () => ({
   findHotelByRoomProductId: vi.fn(() => null),
   normalizeStayPolicy: vi.fn(() => null),
-  resolveStayFee: vi.fn(() => 0),
+  resolveStayFeeCents: vi.fn(() => 0),
 }));
 
 import { POST } from "./route";
@@ -79,7 +79,7 @@ function eventFixture() {
         capacity: null,
         allowWaitlist: false,
         soldCount: 0,
-        price: 0,
+        priceCents: 0,
         createdAt: new Date("2026-01-01T00:00:00.000Z"),
       },
     ],

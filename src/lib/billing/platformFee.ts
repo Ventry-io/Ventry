@@ -32,24 +32,24 @@ export async function shouldApplyPlatformFeeForEvent(eventId: number): Promise<b
 // past Stripe transfers can't be retroactively fee'd — so it necessarily
 // stays "free until the threshold, fee'd from then on" for real money. This
 // estimate instead answers "given where each event ended up, what would its
-// total platform fee be under the current settings".)
-export function estimatePlatformFees(
-    payments: { amount: number; eventId: number }[],
+// total platform fee be under the current settings".) Returns cents.
+export function estimatePlatformFeesCents(
+    payments: { amountCents: number; eventId: number }[],
 ): number {
     const threshold = getPlatformFeeFreeTicketThreshold();
     const amountsByEvent = new Map<number, number[]>();
 
     for (const payment of payments) {
         const amounts = amountsByEvent.get(payment.eventId);
-        if (amounts) amounts.push(payment.amount);
-        else amountsByEvent.set(payment.eventId, [payment.amount]);
+        if (amounts) amounts.push(payment.amountCents);
+        else amountsByEvent.set(payment.eventId, [payment.amountCents]);
     }
 
     let total = 0;
     for (const amounts of amountsByEvent.values()) {
         if (amounts.length < threshold) continue;
         for (const amount of amounts) {
-            total += calculatePlatformFeeAmount(Math.round(amount * 100)) / 100;
+            total += calculatePlatformFeeAmount(amount);
         }
     }
 

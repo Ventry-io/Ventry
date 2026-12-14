@@ -8,6 +8,7 @@ import type { Prisma } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma/prisma";
 import { attendeeInitials, fitBadgeText, getBadgeElementValue, getBadgePhotoUrl, resolveBadgeTemplate, type BadgeAttendee } from "@/lib/badges/badge";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
+import { centsToEuros } from "@/lib/money";
 import type { BadgeAttendeeQuery, BadgeElement, BadgeTemplateInput } from "@/types/schemas/badge";
 
 const PRINT_SCALE = 4;
@@ -203,7 +204,7 @@ export async function loadBadgeAttendees(eventId: number, query: BadgeAttendeeQu
         },
         products: registration.registrationItems.map(item => ({
           ...item.product,
-          priceAtBooking: item.priceAtBooking,
+          priceAtBooking: centsToEuros(item.priceAtBookingCents),
         })),
       },
     };

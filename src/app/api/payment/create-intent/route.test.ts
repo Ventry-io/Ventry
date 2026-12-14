@@ -106,7 +106,7 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
-      amount: 49.99,
+      amountCents: 4999,
       paymentStatus: "PENDING",
       stripePaymentIntentId: "pi_old",
       currency: "EUR",
@@ -160,7 +160,7 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
-      amount: 49.99,
+      amountCents: 4999,
       paymentStatus: "PENDING",
       currency: "EUR",
       registrationId: "registration-1",
@@ -200,7 +200,7 @@ describe("App Router: /api/payment/create-intent", () => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
     mockedFindPayment.mockResolvedValue({
       id: "payment-1",
-      amount: 49.99,
+      amountCents: 4999,
       paymentStatus: "PENDING",
       currency: "EUR",
       registrationId: "registration-1",

@@ -17,8 +17,8 @@ const event = {
     ],
   },
   products: [
-    { id: "double", name: "Double", price: 100, description: null, type: "ACCOMMODATION", capacity: 4, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
-    { id: "single", name: "Single", price: 80, description: null, type: "ACCOMMODATION", capacity: 4, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
+    { id: "double", name: "Double", priceCents: 10000, description: null, type: "ACCOMMODATION", capacity: 4, soldCount: 2, minOccupants: 2, maxOccupants: 2 },
+    { id: "single", name: "Single", priceCents: 8000, description: null, type: "ACCOMMODATION", capacity: 4, soldCount: 1, minOccupants: 1, maxOccupants: 1 },
   ],
 } as unknown as RoomEventContext;
 

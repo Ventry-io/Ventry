@@ -130,7 +130,7 @@ async function createEnvUsers(db: Db) {
 }
 
 function product(id: string, name: string, type: "TICKET" | "ADDON" | "ACCOMMODATION", price: number, order: number, extra: Partial<Prisma.ProductCreateWithoutEventInput> = {}) {
-  return { id, name, type, price, order, description: `${name} (seed)`, ...extra };
+  return { id, name, type, priceCents: Math.round(price * 100), order, description: `${name} (seed)`, ...extra };
 }
 
 function hotelPolicy(checkIn: Date, checkOut: Date) {
@@ -177,7 +177,7 @@ async function book(db: Db, booking: Booking) {
         ...booking.preferences,
       },
       registrationItems: active
-        ? { create: products.map((item) => ({ productId: item.id, priceAtBooking: item.price })) }
+        ? { create: products.map((item) => ({ productId: item.id, priceAtBookingCents: item.priceCents })) }
         : undefined,
       waitlistEntries: status === "WAITLISTED" ? { create: products.map((item) => ({ productId: item.id })) } : undefined,
     },
@@ -185,10 +185,10 @@ async function book(db: Db, booking: Booking) {
   if (active) {
     await db.product.updateMany({ where: { id: { in: booking.productIds } }, data: { soldCount: { increment: 1 } } });
   }
-  const amount = products.reduce((sum, item) => sum + item.price, 0);
-  if (amount > 0 && (booking.paid ?? status === "CONFIRMED")) {
+  const amountCents = products.reduce((sum, item) => sum + item.priceCents, 0);
+  if (amountCents > 0 && (booking.paid ?? status === "CONFIRMED")) {
     await db.payment.create({
-      data: { userId: booking.userId, registrationId: registration.id, amount, currency: "EUR", paymentStatus: "COMPLETED", paymentProvider: "STRIPE" },
+      data: { userId: booking.userId, registrationId: registration.id, amountCents, currency: "EUR", paymentStatus: "COMPLETED", paymentProvider: "STRIPE" },
     });
   }
   return registration;

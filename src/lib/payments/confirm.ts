@@ -1,12 +1,6 @@
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma/prisma";
 
-/** Payment.amount is still a Float in EUR. ponytail: switch the column to integer cents and drop this rounding. */
-export const toMinorUnits = (amount: number) => Math.round(amount * 100);
-
-/** Rounds a summed amount to whole cents, so float drift never reaches the database. */
-export const toMoney = (amount: number) => toMinorUnits(amount) / 100;
-
 export type ConfirmResult = "confirmed" | "already_completed" | "rejected";
 
 /**
@@ -21,19 +15,19 @@ export async function confirmPaymentFromIntent(intent: Stripe.PaymentIntent): Pr
   return prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
-      select: { id: true, amount: true, currency: true, paymentStatus: true, stripePaymentIntentId: true, registrationId: true },
+      select: { id: true, amountCents: true, currency: true, paymentStatus: true, stripePaymentIntentId: true, registrationId: true },
     });
     if (!payment || payment.stripePaymentIntentId !== intent.id) return "rejected";
     if (payment.paymentStatus === "COMPLETED") return "already_completed";
     if (
       payment.paymentStatus !== "PENDING" ||
-      intent.amount_received !== toMinorUnits(payment.amount) ||
+      intent.amount_received !== payment.amountCents ||
       intent.currency.toLowerCase() !== payment.currency.toLowerCase()
     ) return "rejected";
 
     // Conditional update: a concurrent change of amount or status makes this a no-op.
     const updated = await tx.payment.updateMany({
-      where: { id: payment.id, paymentStatus: "PENDING", amount: payment.amount, stripePaymentIntentId: intent.id },
+      where: { id: payment.id, paymentStatus: "PENDING", amountCents: payment.amountCents, stripePaymentIntentId: intent.id },
       data: { paymentStatus: "COMPLETED" },
     });
     if (updated.count !== 1) return "rejected";

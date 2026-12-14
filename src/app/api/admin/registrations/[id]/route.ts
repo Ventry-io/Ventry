@@ -108,8 +108,20 @@ export async function PATCH(
           if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
         }
 
-        // Org-member access to approval status changes requires EVENT_APPROVAL permission
-        if (status === "APPROVED") {
+        if (status !== undefined && !["PENDING", "CONFIRMED", "CANCELLED", "APPROVED", "WAITLISTED"].includes(status)) {
+            return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+        }
+
+        // Changing the ticket rewrites the pending payment, so it is a finance change too.
+        const ticketChange = typeof preferences?.productId === "string" &&
+            preferences.productId !== current.registrationItems.find(item => isTicketProduct(item.product))?.productId;
+        if (ticketChange) {
+          const financeAuth = await checkEventAdminAuth(current.eventId, "STRIPE_FINANCES", req.headers, true);
+          if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
+        }
+
+        // Granting access (APPROVED, or CONFIRMED which is check-in eligible) requires EVENT_APPROVAL.
+        if ((status === "APPROVED" || status === "CONFIRMED") && status !== current.status) {
           const approvalAuth = await checkEventAdminAuth(current.eventId, "EVENT_APPROVAL", req.headers);
           if (!approvalAuth.authorized) {
             return forbiddenResponse(approvalAuth.error ?? "EVENT_APPROVAL permission required");

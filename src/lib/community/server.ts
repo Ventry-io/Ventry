@@ -254,7 +254,8 @@ export async function loadCommunityActor(userId: string): Promise<CommunityActor
 
 export async function loadCommunityEvent(eventId: number): Promise<CommunityEventAccess | null> {
   return prisma.event.findUnique({
-    where: { id: eventId },
+    // Drafts/cancelled events have no public community (posts would leak before publishing).
+    where: { id: eventId, status: "PUBLISHED" },
     select: {
       id: true,
       ownerId: true,

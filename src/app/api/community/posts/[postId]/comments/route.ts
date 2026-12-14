@@ -15,6 +15,8 @@ import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
 import { createCommunityCommentSchema, listCommunityCommentsSchema } from "@/types/schemas/community";
 
+const MAX_MENTIONS = 20;
+
 function toErrorResponse(error: unknown, logMessage: string) {
   if (error instanceof CommunityError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
@@ -95,7 +97,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ post
       select: { id: true, eventId: true, status: true },
     });
 
-    if (!post || post.status === PostStatus.DELETED) {
+    // Only approved posts are public; pending/rejected ones must not be readable or commentable by id.
+    if (!post || post.status !== PostStatus.APPROVED) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -155,7 +158,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
       select: { id: true, eventId: true, status: true, authorId: true },
     });
 
-    if (!post || post.status === PostStatus.DELETED) {
+    // Only approved posts are public; pending/rejected ones must not be readable or commentable by id.
+    if (!post || post.status !== PostStatus.APPROVED) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -170,17 +174,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
 
     const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content) : parsed.data.content;
 
-    const mentionTokenIds = parseMentionTokenIds(content);
-    let mentionedUserIds = parsed.data.mentionedUserIds;
-    if (mentionTokenIds.length > 0) {
-      // Never trust token ids blindly - content is client-supplied, so a
-      // forged/nonexistent id must not end up in mentionedUserIds.
-      const resolved = await prisma.user.findMany({
-        where: { id: { in: mentionTokenIds } },
-        select: { id: true },
-      });
-      mentionedUserIds = [...new Set([...mentionedUserIds, ...resolved.map(u => u.id)])];
-    }
+    // Client-sent ids and content tokens are both untrusted: cap them (notification spam) and keep only real users.
+    // ponytail: any existing user can be mentioned; restrict to event attendees if mention spam shows up.
+    const candidateIds = [...new Set([...parsed.data.mentionedUserIds, ...parseMentionTokenIds(content)])].slice(0, MAX_MENTIONS);
+    const mentionedUserIds = candidateIds.length === 0 ? [] : (await prisma.user.findMany({
+      where: { id: { in: candidateIds } },
+      select: { id: true },
+    })).map(u => u.id);
 
     const commentPending = event.communityModerated && event.communityModerateComments;
 

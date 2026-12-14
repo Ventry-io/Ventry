@@ -77,6 +77,9 @@ describe('Better Auth 1.7 compatibility', () => {
       expect(profile).not.toHaveProperty('id');
       expect(profile).toMatchObject({ name: 'Alice Example', oauthLegalNameSuggestion: 'Alice Example' });
     }
+    // Account takeover guard: GitHub's real verified flag must survive, and no provider is trusted blindly.
+    expect(github).not.toHaveProperty('emailVerified');
+    expect(auth.options.account?.accountLinking).not.toHaveProperty('trustedProviders');
   });
 });
 

@@ -22,7 +22,10 @@ import authClient from "@/lib/auth/client";
 import LastUsedIndicator from "./LastUsedIndicator";
 import { getCallbackPath } from "@/lib/auth/callback";
 
-export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {} }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void }) {
+export type LinkProvider = "google" | "github";
+
+/** linkProvider: after a successful login, link this provider (the "account already exists" flow). */
+export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
     const [formData, setFormData] = useState({
         email: "",
         password: ""
@@ -38,6 +41,14 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
 
     const router = useRouter();
 
+    // Linking needs the fresh session, so it only runs after better-auth's own (rate-limited) sign-in succeeded.
+    const linkAfterLogin = async () => {
+        if (!linkProvider) return false;
+        const { error } = await authClient.linkSocial({ provider: linkProvider, callbackURL: getCallbackPath(callbackUrl) });
+        if (error) setError(`Signed in, but linking failed: ${error.message ?? "please link it from your profile"}`);
+        return !error;
+    };
+
     const doPasskeyLogin = async () => {
         setError("");
         try {
@@ -51,8 +62,8 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                 return;
             }
 
-            // After successful passkey login, redirect
-            router.push(callbackUrl ?? "/");
+            if (await linkAfterLogin()) return;
+            router.push(getCallbackPath(callbackUrl));
         } catch (err) {
             console.error("Passkey login failed", err);
             setError("Passkey login failed");
@@ -86,6 +97,7 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
             }
 
             setSuccess(true);
+            if (await linkAfterLogin()) return;
 
             // Wait a bit for session to be established
             await new Promise(resolve => setTimeout(resolve, 500));

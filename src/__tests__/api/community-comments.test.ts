@@ -345,6 +345,23 @@ describe("POST /api/community/posts/[postId]/comments", () => {
     );
   });
 
+  it("drops client-sent mention ids that are not real users and caps the list", async () => {
+    p.user.findMany.mockResolvedValue([]);
+    p.communityComment.create.mockResolvedValue({ ...mockCommentRow, mentionedUserIds: [] });
+
+    const forged = await POST(req(`http://localhost/comments`, "POST", { content: "hi", mentionedUserIds: ["ghost"] }), PARAMS);
+    expect(forged.status).toBe(201);
+    expect(p.communityComment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mentionedUserIds: [] }) }),
+    );
+
+    const spam = await POST(
+      req(`http://localhost/comments`, "POST", { content: "hi", mentionedUserIds: Array.from({ length: 21 }, (_, i) => `u${i}`) }),
+      PARAMS,
+    );
+    expect(spam.status).toBe(422);
+  });
+
   it("stores comment as PENDING when communityModerated + communityModerateComments", async () => {
     p.event.findUnique.mockResolvedValue({ ...mockEvent, communityModerated: true, communityModerateComments: true });
     p.communityComment.create.mockResolvedValue({ ...mockCommentRow, status: PostStatus.PENDING, mentionedUserIds: [] });
@@ -375,5 +392,14 @@ describe("POST /api/community/posts/[postId]/comments", () => {
 
     const res = await POST(req(`http://localhost/comments`, "POST", { content: "hi" }), PARAMS);
     expect(res.status).toBe(404);
+  });
+
+  it("hides pending and rejected posts from readers and commenters", async () => {
+    for (const status of [PostStatus.PENDING, PostStatus.REJECTED]) {
+      p.communityPost.findUnique.mockResolvedValue({ id: POST_ID, eventId: EVENT_ID, status, authorId: "someone" });
+      expect((await GET(req(`http://localhost/comments`), PARAMS)).status).toBe(404);
+      expect((await POST(req(`http://localhost/comments`, "POST", { content: "hi" }), PARAMS)).status).toBe(404);
+    }
+    expect(p.communityComment.create).not.toHaveBeenCalled();
   });
 });

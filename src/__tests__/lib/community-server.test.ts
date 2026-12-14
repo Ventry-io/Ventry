@@ -4,6 +4,7 @@ import { PostStatus, CommunityPostType } from "@/generated/prisma";
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
     user: { findMany: vi.fn() },
+    event: { findUnique: vi.fn() },
   },
 }));
 
@@ -13,7 +14,7 @@ vi.mock("@/lib/user/profilePicture", () => ({
 
 import { prisma } from "@/lib/prisma/prisma";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
-import { buildMentionMapForPosts, refreshCommunityPostsProfilePictures, serializeCommunityPost } from "@/lib/community/server";
+import { buildMentionMapForPosts, loadCommunityEvent, refreshCommunityPostsProfilePictures, serializeCommunityPost } from "@/lib/community/server";
 import type { CommunityPostWithInclude } from "@/lib/community/server";
 
 type P = { user: { findMany: ReturnType<typeof vi.fn> } };
@@ -178,5 +179,12 @@ describe("serializeCommunityPost — mention pass-through to preloaded comments"
     expect(mockedRefreshSignedUrls).toHaveBeenCalledWith([stalePicture]);
     expect(serializeCommunityPost(post, null).author.imageUrl).toBe("https://cdn.example.com/refreshed");
     expect(serializeCommunityPost(post, null).comments[0].author.imageUrl).toBe("https://cdn.example.com/refreshed");
+  });
+});
+
+describe("loadCommunityEvent", () => {
+  it("only loads published events, so drafts have no community", async () => {
+    await loadCommunityEvent(7);
+    expect(prisma.event.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, status: "PUBLISHED" } }));
   });
 });

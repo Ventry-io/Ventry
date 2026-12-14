@@ -93,6 +93,10 @@ export async function POST(
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
 
+    if (error instanceof Error && error.message === "clientOperationId already used") {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json({ error: "Check-in is busy right now. Please retry." }, { status: 409 });
     }
@@ -112,6 +116,7 @@ async function processOperation(
   const existingLog = await tx.registrationCheckInLog.findUnique({
     where: { clientOperationId: operation.clientOperationId },
     select: {
+      eventId: true,
       result: true,
       ticketId: true,
       serverProcessedAt: true,
@@ -119,6 +124,10 @@ async function processOperation(
     },
   });
 
+  // Operation ids are global; replaying another event's id must not reveal that event's log.
+  if (existingLog && existingLog.eventId !== eventId) {
+    throw new Error("clientOperationId already used");
+  }
   if (existingLog) {
     return {
       clientOperationId: operation.clientOperationId,

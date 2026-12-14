@@ -2,7 +2,7 @@
 
 import React from "react";
 import Turnstile, { turnstileEnabled } from "./Turnstile";
-import LoginForm from "@/components/auth/LoginForm";
+import LoginForm, { type LinkProvider } from "@/components/auth/LoginForm";
 import { useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
 import authClient from "@/lib/auth/client";
@@ -104,6 +104,8 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
   const [resolvedStatus, setResolvedStatus] = React.useState<(typeof STATUS_MESSAGES)[string] | null>(null);
 
   const [linkingError, setLinkingError] = React.useState("");
+  // Provider to link after password login; read before the URL params are stripped below.
+  const [linkProvider, setLinkProvider] = React.useState<LinkProvider | undefined>();
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Preserve browser query status before cleaning history after hydration.
@@ -116,6 +118,9 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
     const msg = sp.get("message");
 
     // Resolve the status banner from URL params before stripping them.
+    const exists = sp.get("account_exists") ? sp.get("provider") : null;
+    if (exists === "google" || exists === "github") setLinkProvider(exists);
+
     if (sp.get("registered")) setResolvedStatus(STATUS_MESSAGES.registered);
     else {
       const status = sp.get("status");
@@ -184,19 +189,22 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
         <Button href={`/check-email?callbackUrl=${encodeURIComponent(callbackUrl)}`} sx={{ mb: 2 }}>Open email confirmation</Button>
       )}
 
-      {accountExists && provider && (
+      {(linkProvider || (accountExists && provider)) && (
         <Box sx={{ mb: 2 }}>
           <Alert severity="info">
             <Typography variant="body2" fontWeight="bold" gutterBottom>
               Account Already Exists
             </Typography>
-            <Typography variant="body2" sx={{ mb: 1 }}>
-              We found an existing account with this email. Please log in below, then you can link
-              your {provider === "github" ? "GitHub" : "Google"} account from your profile.
-            </Typography>
-            <Typography variant="body2" color="text.secondary" fontSize="0.875rem">
-              After logging in: Profile → Linked Accounts → Link {provider === "github" ? "GitHub" : "Google"}
-            </Typography>
+            {linkProvider ? (
+              <Typography variant="body2">
+                This email already has a Ventry account. Sign in with your password or passkey below, and we will
+                link your {linkProvider === "github" ? "GitHub" : "Google"} account right after.
+              </Typography>
+            ) : (
+              <Typography variant="body2">
+                This email already has a Ventry account. Sign in below, then link this login under Profile → Linked Accounts.
+              </Typography>
+            )}
           </Alert>
         </Box>
       )}
@@ -231,7 +239,7 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
       )}
 
       <Stack spacing={3}>
-        <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} />
+        <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} linkProvider={linkProvider} />
         <Typography variant="subtitle2" color="text.secondary" align="center">
           Or
         </Typography>

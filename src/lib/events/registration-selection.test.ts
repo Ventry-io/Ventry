@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { registrationPreferencesSchema, selectionError } from "./registration-selection";
+import { registrationPreferencesSchema, resolveStay, selectionError } from "./registration-selection";
 
 describe("registration selection (#197)", () => {
   const ticket = { type: "TICKET" }, room = { type: "ACCOMMODATION" }, addon = { type: "ADDON" };
@@ -18,5 +18,26 @@ describe("registration selection (#197)", () => {
 
   it("drops unknown preference fields", () => {
     expect(registrationPreferencesSchema.parse({ earlyArrival: true, isVip: true, price: 0 })).toEqual({ earlyArrival: true });
+  });
+
+  it("derives stay fees from the booked room, not a client-sent accommodationId", () => {
+    const event = {
+      name: "Con", startDate: new Date("2027-05-01"), endDate: new Date("2027-05-02"),
+      stayPolicy: { version: 2, mainLocationIsAccommodation: false, allowOverflowHotels: false, samePolicyAcrossHotels: false, hotels: [{
+        id: "h", name: "Hotel", isPrimary: true, roomTypeProductIds: ["room"],
+        stayPolicy: {
+          main: { checkIn: "2027-05-01", checkOut: "2027-05-02" },
+          earlyArrival: { enabled: true, from: "2027-04-30", pricingMode: "CUSTOM", feePerNight: 25 },
+          lateDeparture: { enabled: false, pricingMode: "AUTO" },
+        },
+      }] },
+    };
+    const all = [{ id: "t", name: "T", price: 10, description: null, type: "TICKET", capacity: null, soldCount: 0 }, { id: "room", name: "R", price: 100, description: null, type: "ACCOMMODATION", capacity: null, soldCount: 0 }] as never;
+    const want = { earlyArrival: true, lateDeparture: true };
+    expect(resolveStay([{ id: "t", type: "TICKET", price: 10 }, { id: "room", type: "ACCOMMODATION", price: 100 }], want, event, all))
+      .toEqual({ accommodationId: "room", earlyArrival: true, lateDeparture: false, fee: 25 });
+    // No room booked: flags are dropped instead of stored for free.
+    expect(resolveStay([{ id: "t", type: "TICKET", price: 10 }], want, event, all))
+      .toEqual({ accommodationId: undefined, earlyArrival: false, lateDeparture: false, fee: 0 });
   });
 });

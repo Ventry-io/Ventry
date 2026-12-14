@@ -120,7 +120,7 @@ export const createCommunityCommentSchema = z
     content: z.string().trim().max(2000).optional(),
     imageUrls: z.array(z.url({ protocol: /^https?$/ })).max(1).default([]),
     gifUrl: z.url({ protocol: /^https?$/ }).optional(),
-    mentionedUserIds: z.array(z.string()).default([]),
+    mentionedUserIds: z.array(z.string().max(64)).max(20).default([]),
   })
   .refine(d => d.content?.trim() || d.imageUrls.length > 0 || d.gifUrl, {
     message: "Comment needs content, an image, or a GIF",

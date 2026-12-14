@@ -238,8 +238,9 @@ export const auth = betterAuth({
     },
     account: {
         accountLinking: {
-            enabled: true, // Trusted providers link by verified email; signed-in users link via authClient.linkSocial.
-            trustedProviders: ["github", "google"]
+            // Implicit linking only when the provider says the email is verified. No trustedProviders:
+            // trust skips that check. Signed-in users link via authClient.linkSocial.
+            enabled: true
         }
     },
     emailVerification: {
@@ -348,7 +349,8 @@ export const auth = betterAuth({
                     oauthLegalNameSuggestion: clampDisplayName(profile.name),
                     email: profile.email,
                     image: profile.avatar_url,
-                    emailVerified: true // GitHub emails are verified
+                    // No emailVerified override: better-auth reads the real flag from /user/emails.
+                    // Forcing true let an unverified GitHub email take over a Ventry account.
                 }
             },
             disableSignUp: false // Allow new users to sign up via GitHub

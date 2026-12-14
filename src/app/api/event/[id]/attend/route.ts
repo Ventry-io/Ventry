@@ -1,13 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
-import { findHotelByRoomProductId, normalizeStayPolicy, resolveStayFee } from "@/lib/events/accommodation";
+import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { Prisma } from "@/generated/prisma";
 import { decrementProductStock, getOrInitProductStock, incrementProductStock } from "@/lib/redis";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
-import { registrationPreferencesSchema, selectionError } from "@/lib/events/registration-selection";
+import { registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
 
 const availabilityEventInclude = {
     products: {
@@ -213,25 +213,8 @@ export async function POST(
             event.startDate,
             event.endDate
         );
-        const selectedAccommodationId =
-            preferences?.accommodationId ||
-            validProducts.find(product => product.type === "ACCOMMODATION")?.id;
-        const selectedRoom = validProducts.find(product => product.id === selectedAccommodationId);
-        const selectedHotel = findHotelByRoomProductId(
-            stayPolicy,
-            selectedAccommodationId,
-            serializedProducts,
-            event.name,
-            event.startDate,
-            event.endDate
-        );
-
-        if (preferences?.earlyArrival && selectedHotel?.stayPolicy.earlyArrival.enabled) {
-            totalAmount += resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0);
-        }
-        if (preferences?.lateDeparture && selectedHotel?.stayPolicy.lateDeparture.enabled) {
-            totalAmount += resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0);
-        }
+        const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
+        totalAmount += stay.fee;
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);
@@ -306,6 +289,9 @@ export async function POST(
                         expiresAt: nextExpiresAt,
                         preferences: {
                             ...preferences,
+                            accommodationId: stay.accommodationId,
+                            earlyArrival: stay.earlyArrival,
+                            lateDeparture: stay.lateDeparture,
                             productId: selectedTicketId,
                             productIds
                         } as Prisma.InputJsonValue
@@ -319,6 +305,9 @@ export async function POST(
                         expiresAt: nextExpiresAt,
                         preferences: {
                             ...preferences,
+                            accommodationId: stay.accommodationId,
+                            earlyArrival: stay.earlyArrival,
+                            lateDeparture: stay.lateDeparture,
                             productId: selectedTicketId,
                             productIds
                         } as Prisma.InputJsonValue

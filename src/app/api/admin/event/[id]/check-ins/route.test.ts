@@ -260,6 +260,25 @@ describe("App Router: admin event check-ins", () => {
     );
   });
 
+  it("does not replay another event's check-in log by operation id", async () => {
+    mockedFindEvent.mockResolvedValue({ id: 7, scanOnce: true });
+    const tx = createTx();
+    tx.registrationCheckInLog.findUnique.mockResolvedValue({
+      eventId: 99, result: "ACCEPTED", ticketId: 5, serverProcessedAt: new Date(), notes: { legalName: "Other Event Guest" },
+    });
+    mockedTransaction.mockImplementation((callback) => callback(tx));
+
+    const response = await batchRoute.POST(
+      postRequest("http://localhost/api/admin/event/7/check-ins/batch", {
+        operations: [{ clientOperationId: "foreign-op", ticketId: 5, scannedAt: "2026-06-08T11:55:00.000Z" }],
+      }),
+      { params: Promise.resolve({ id: "7" }) },
+    );
+
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(await response.json())).not.toContain("Other Event Guest");
+  });
+
   it("rejects duplicate scan-once check-ins", async () => {
     mockedFindEvent.mockResolvedValue({ id: 7, scanOnce: true });
     const tx = createTx();

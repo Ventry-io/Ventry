@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { findHotelByRoomProductId, resolveStayFee } from "@/lib/events/accommodation";
+import type { SerializedProduct } from "@/types/event";
 
 /** Attendee-writable preference fields. Unknown keys are dropped; productId/productIds are set by the server (#197). */
 export const registrationPreferencesSchema = z.object({
@@ -22,4 +24,27 @@ export function selectionError(products: Array<{ type: string }>, event: { requi
   if (count("ACCOMMODATION") > 1) return "Only one accommodation can be selected";
   if (event.requiresHotel && count("ACCOMMODATION") === 0) return "This event requires a hotel booking";
   return null;
+}
+
+type StayProduct = { id: string; type: string; price: number };
+type StayEvent = { stayPolicy: unknown; name: string; startDate: Date; endDate: Date };
+
+/**
+ * Stay options come from the room actually booked, never from a client-sent accommodationId: pointing that at a
+ * product without a fee made early arrival / late departure free. A flag the hotel does not offer is dropped.
+ */
+export function resolveStay(
+  products: StayProduct[],
+  wanted: { earlyArrival?: boolean; lateDeparture?: boolean },
+  event: StayEvent,
+  allProducts: SerializedProduct[],
+) {
+  const room = products.find(product => product.type === "ACCOMMODATION");
+  const hotel = findHotelByRoomProductId(event.stayPolicy, room?.id, allProducts, event.name, event.startDate, event.endDate);
+  const earlyArrival = Boolean(wanted.earlyArrival && hotel?.stayPolicy.earlyArrival.enabled);
+  const lateDeparture = Boolean(wanted.lateDeparture && hotel?.stayPolicy.lateDeparture.enabled);
+  const fee =
+    (earlyArrival ? resolveStayFee(hotel?.stayPolicy.earlyArrival, room?.price ?? 0) : 0) +
+    (lateDeparture ? resolveStayFee(hotel?.stayPolicy.lateDeparture, room?.price ?? 0) : 0);
+  return { accommodationId: room?.id, earlyArrival, lateDeparture, fee };
 }

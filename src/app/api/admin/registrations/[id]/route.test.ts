@@ -183,7 +183,7 @@ describe("PATCH /api/admin/registrations/[id]", () => {
       "EVENT",
       "Registration status updated: Furavia",
       "Status changed from PENDING to APPROVED",
-      "/events/7",
+      "/events/7#registration",
     );
   });
 });

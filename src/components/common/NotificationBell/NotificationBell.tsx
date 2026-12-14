@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNotificationStream } from "./useNotificationStream";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { isNotificationStreamLive, useNotificationStream } from "./useNotificationStream";
 import Badge from "@mui/material/Badge";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
@@ -15,6 +16,8 @@ import Tabs from "@mui/material/Tabs";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import CloseIcon from "@mui/icons-material/Close";
+import MarkEmailReadOutlinedIcon from "@mui/icons-material/MarkEmailReadOutlined";
+import MarkEmailUnreadOutlinedIcon from "@mui/icons-material/MarkEmailUnreadOutlined";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import Link from "next/link";
 
@@ -40,73 +43,140 @@ const TABS: { label: string; value: NotificationType | "ALL" }[] = [
 
 // Fallback only: new notifications arrive live through useNotificationStream.
 const POLL_INTERVAL_MS = 60_000;
+const PAGE_SIZE = 20;
+
+interface Page {
+  notifications: Notification[];
+  nextCursor: string | null;
+  unreadCount: number;
+}
 
 export default function NotificationBell() {
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [list, setList] = useState<{ items: Notification[]; nextCursor: string | null }>({ items: [], nextCursor: null });
   const [unreadCount, setUnreadCount] = useState(0);
   const [tab, setTab] = useState<NotificationType | "ALL">("ALL");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Bumped by every refresh; responses from an older filter or refresh are dropped.
+  const requestRef = useRef(0);
+  const notifications = list.items;
 
-  const fetchNotifications = useCallback(async () => {
-    try {
-      const url =
-        tab === "ALL"
-          ? "/api/notifications?limit=20"
-          : `/api/notifications?limit=20&type=${tab}`;
-      const res = await fetch(url);
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        notifications: Notification[];
-        unreadCount: number;
-      };
-      setNotifications(data.notifications);
-      setUnreadCount(data.unreadCount);
-    } catch {
-      // ignore network errors
-    }
-  }, [tab]);
+  const fetchPage = useCallback(
+    async (cursor?: string): Promise<Page | null> => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+      if (tab !== "ALL") params.set("type", tab);
+      if (unreadOnly) params.set("unread", "1");
+      if (cursor) params.set("cursor", cursor);
+      try {
+        const res = await fetch(`/api/notifications?${params}`);
+        return res.ok ? ((await res.json()) as Page) : null;
+      } catch {
+        return null; // offline: keep showing what we have
+      }
+    },
+    [tab, unreadOnly],
+  );
+
+  const refresh = useCallback(async () => {
+    const request = ++requestRef.current;
+    const page = await fetchPage();
+    if (!page || request !== requestRef.current) return;
+    setUnreadCount(page.unreadCount);
+    setList((prev) => {
+      // Keep older pages the user already loaded, so a live update does not collapse the list.
+      const ids = new Set(page.notifications.map((n) => n.id));
+      const last = page.notifications.at(-1);
+      const older = page.nextCursor && last
+        ? prev.items.filter((n) => !ids.has(n.id) && n.createdAt < last.createdAt)
+        : [];
+      return older.length > 0
+        ? { items: [...page.notifications, ...older], nextCursor: prev.nextCursor }
+        : { items: page.notifications, nextCursor: page.nextCursor };
+    });
+  }, [fetchPage]);
 
   useEffect(() => {
+    setList({ items: [], nextCursor: null }); // new filter: drop the other filter's items
     setLoading(true);
-    fetchNotifications().finally(() => setLoading(false));
+    void refresh().finally(() => setLoading(false));
 
-    timerRef.current = setInterval(fetchNotifications, POLL_INTERVAL_MS);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [fetchNotifications]);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && !isNotificationStreamLive()) void refresh();
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
 
   useNotificationStream(() => {
-    void fetchNotifications();
+    void refresh();
   });
 
-  const markRead = async (id: string) => {
-    await fetch(`/api/notifications/${id}/read`, { method: "PATCH" });
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    );
-    setUnreadCount((c) => Math.max(0, c - 1));
+  const loadMore = async () => {
+    if (!list.nextCursor || loadingMore) return;
+    const request = requestRef.current;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPage(list.nextCursor);
+      if (!page || request !== requestRef.current) return;
+      setUnreadCount(page.unreadCount);
+      setList((prev) => {
+        const ids = new Set(prev.items.map((n) => n.id));
+        return { items: [...prev.items, ...page.notifications.filter((n) => !ids.has(n.id))], nextCursor: page.nextCursor };
+      });
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
-  const markAllRead = async () => {
-    await fetch("/api/notifications/read-all", { method: "PATCH" });
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    setUnreadCount(0);
+  /** Runs a mutation; on failure the list is reloaded so the UI never shows state the server rejected. */
+  const mutate = async (url: string, init: RequestInit, apply: () => void) => {
+    try {
+      const res = await fetch(url, init);
+      if (res.ok) return apply();
+    } catch {
+      // fall through to resync
+    }
+    void refresh();
   };
 
-  const clearAll = async () => {
-    await fetch("/api/notifications", { method: "DELETE" });
-    setNotifications([]);
-    setUnreadCount(0);
+  const setRead = (id: string, read: boolean) =>
+    mutate(`/api/notifications/${id}/read`, { method: "PATCH", body: JSON.stringify({ read }) }, () => {
+      setList((prev) => ({ ...prev, items: prev.items.map((n) => (n.id === id ? { ...n, read } : n)) }));
+      setUnreadCount((c) => Math.max(0, c + (read ? -1 : 1)));
+    });
+
+  const openLink = (e: MouseEvent, link: string | null) => {
+    setAnchorEl(null);
+    // Next.js client navigation to the current page only changes the hash via pushState, which fires no
+    // hashchange; dispatch it so deep-link handlers (e.g. EventPageContent) open and scroll to the target.
+    if (!link) return;
+    const url = new URL(link, window.location.href);
+    if (!url.hash || url.pathname !== window.location.pathname) return;
+    e.preventDefault();
+    window.history.pushState(null, "", url.pathname + url.search + url.hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
 
-  const deleteNotification = async (id: string, wasUnread: boolean) => {
-    await fetch(`/api/notifications/${id}`, { method: "DELETE" });
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-    if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1));
+  const markAllRead = () =>
+    mutate("/api/notifications/read-all", { method: "PATCH" }, () => {
+      setList((prev) => ({ ...prev, items: prev.items.map((n) => ({ ...n, read: true })) }));
+      setUnreadCount(0);
+    });
+
+  const clearAll = () => {
+    if (!window.confirm("Delete all notifications? This cannot be undone.")) return;
+    return mutate("/api/notifications", { method: "DELETE" }, () => {
+      setList({ items: [], nextCursor: null });
+      setUnreadCount(0);
+    });
   };
+
+  const deleteNotification = (id: string, wasUnread: boolean) =>
+    mutate(`/api/notifications/${id}`, { method: "DELETE" }, () => {
+      setList((prev) => ({ ...prev, items: prev.items.filter((n) => n.id !== id) }));
+      if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1));
+    });
 
   const open = Boolean(anchorEl);
 
@@ -135,6 +205,14 @@ export default function NotificationBell() {
             Notifications
           </Typography>
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            <Chip
+              size="small"
+              label="Unread only"
+              color={unreadOnly ? "primary" : "default"}
+              variant={unreadOnly ? "filled" : "outlined"}
+              onClick={() => setUnreadOnly((v) => !v)}
+              aria-pressed={unreadOnly}
+            />
             {unreadCount > 0 && (
               <Button size="small" onClick={markAllRead} sx={{ fontSize: 12 }}>
                 Mark all as read
@@ -173,7 +251,7 @@ export default function NotificationBell() {
             </Box>
           ) : notifications.length === 0 ? (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>
-              No notifications
+              {unreadOnly ? "No unread notifications" : "No notifications"}
             </Typography>
           ) : (
             notifications.map((n, i) => (
@@ -186,10 +264,11 @@ export default function NotificationBell() {
                     display: "flex",
                     gap: 1,
                     bgcolor: n.read ? "transparent" : "action.hover",
+                    position: "relative",
                     cursor: "pointer",
                     "&:hover": { bgcolor: "action.selected" },
                   }}
-                  onClick={() => !n.read && markRead(n.id)}
+                  onClick={() => !n.read && setRead(n.id, true)}
                 >
                   {!n.read && (
                     <Box
@@ -205,11 +284,21 @@ export default function NotificationBell() {
                   )}
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     {n.link ? (
-                      <Link href={n.link} style={{ textDecoration: "none", color: "inherit" }}>
+                      // Stretched link: ::after covers the whole row, so any click opens the target.
+                      <Box
+                        component={Link}
+                        href={n.link}
+                        onClick={(e: MouseEvent) => openLink(e, n.link)}
+                        sx={{
+                          textDecoration: "none",
+                          color: "inherit",
+                          "&::after": { content: '""', position: "absolute", inset: 0 },
+                        }}
+                      >
                         <Typography variant="body2" fontWeight={n.read ? 400 : 600} noWrap>
                           {n.title}
                         </Typography>
-                      </Link>
+                      </Box>
                     ) : (
                       <Typography variant="body2" fontWeight={n.read ? 400 : 600} noWrap>
                         {n.title}
@@ -221,15 +310,30 @@ export default function NotificationBell() {
                       </Typography>
                     )}
                     <Typography variant="caption" color="text.disabled">
-                      {new Date(n.createdAt).toLocaleDateString()}
+                      {new Date(n.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
                     </Typography>
                   </Box>
+                  <Tooltip title={n.read ? "Mark as unread" : "Mark as read"}>
+                    <IconButton
+                      size="small"
+                      sx={{ alignSelf: "flex-start", position: "relative", zIndex: 1, width: 32, height: 32, flexShrink: 0 }}
+                      aria-label={n.read ? "Mark as unread" : "Mark as read"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void setRead(n.id, !n.read);
+                      }}
+                    >
+                      {n.read ? <MarkEmailUnreadOutlinedIcon fontSize="small" /> : <MarkEmailReadOutlinedIcon fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
                   <Tooltip title="Delete notification">
                     <IconButton
                       size="small"
                       color="error"
                       sx={{
                         alignSelf: "flex-start",
+                        position: "relative",
+                        zIndex: 1,
                         width: 32,
                         height: 32,
                         flexShrink: 0,
@@ -253,6 +357,13 @@ export default function NotificationBell() {
                 </Box>
               </Paper>
             ))
+          )}
+          {list.nextCursor && (
+            <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
+              <Button size="small" onClick={loadMore} disabled={loadingMore} sx={{ fontSize: 12 }}>
+                {loadingMore ? "Loading…" : "Load more"}
+              </Button>
+            </Box>
           )}
         </Box>
       </Popover>

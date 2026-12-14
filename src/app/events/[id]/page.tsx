@@ -327,7 +327,8 @@ async function EventDetailPageContent({
           {/* Registration Sidebar */}
           <Grid size={{ xs: 12, md: 4 }}>
             <Stack spacing={3} sx={{ position: 'sticky', top: 100 }}>
-              <Paper elevation={4} sx={{ p: 4, borderRadius: 2 }}>
+              {/* biome-ignore lint/correctness/useUniqueElementIds: fixed anchor target for notification links */}
+              <Paper id="registration" elevation={4} sx={{ p: 4, borderRadius: 2, scrollMarginTop: 96 }}>
                 <Typography variant="h5" gutterBottom fontWeight="bold">Registration</Typography>
                 <Divider sx={{ mb: 3 }} />
                 

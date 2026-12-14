@@ -204,7 +204,7 @@ describe("App Router: /api/admin/event/[id]/support-tickets/[ticketId]", () => {
       "EVENT",
       "Support ticket updated: Furavia",
       "Status changed from OPEN to RESOLVED",
-      "/events/7",
+      "/events/7#support",
     );
   });
 

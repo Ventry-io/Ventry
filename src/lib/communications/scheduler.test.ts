@@ -7,7 +7,10 @@ vi.mock("./dispatcher", () => ({
   dispatchIntervalMs: (env: NodeJS.ProcessEnv) => Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? 60_000),
 }));
 
+vi.mock("@/lib/notifications", () => ({ pruneNotifications: vi.fn(async () => 0) }));
+
 import { claimDueCampaigns, processChannel } from "./dispatcher";
+import { pruneNotifications } from "@/lib/notifications";
 import { startDispatchScheduler } from "./scheduler";
 
 const claim = claimDueCampaigns as unknown as ReturnType<typeof vi.fn>;
@@ -33,6 +36,7 @@ describe("startDispatchScheduler", () => {
     expect(claim).toHaveBeenCalledTimes(2);
     expect(channel).toHaveBeenCalledWith("https://ventry.test", "TELEGRAM");
     expect([runs("IN_APP"), runs("TELEGRAM"), runs("EMAIL")]).toEqual([2, 2, 2]);
+    expect(pruneNotifications).toHaveBeenCalledTimes(2); // hourly throttle lives in pruneNotifications
     scheduler?.stop();
   });
 

@@ -697,6 +697,8 @@ model Notification {
   createdAt DateTime         @default(now())
 
   @@index([userId, read])
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 // eventId null = org-wide reusable department; set = one-off department for that event only.

@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   user: vi.fn(),
   registration: vi.fn(),
   telegram: vi.fn(async () => 1),
+  executeRaw: vi.fn(),
 }));
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
@@ -12,12 +13,13 @@ vi.mock("@/lib/prisma/prisma", () => ({
     user: { findUnique: m.user },
     registration: { findFirst: m.registration },
     event: { findUnique: vi.fn(async () => ({ organizationId: "org1" })) },
+    $executeRaw: m.executeRaw,
   },
 }));
 vi.mock("@/lib/notifications-live", () => ({ publishNotificationEvent: vi.fn() }));
 vi.mock("@/lib/telegram/send", () => ({ sendTelegramToUser: m.telegram }));
 
-import { createNotification } from "./notifications";
+import { createNotification, pruneNotifications } from "./notifications";
 
 const prefs = (over: object = {}) => m.user.mockResolvedValue({ notifyEmail: true, notifyTelegram: true, notifyInApp: true, ...over });
 
@@ -60,5 +62,22 @@ describe("createNotification", () => {
     expect(m.create).toHaveBeenCalledTimes(2);
     expect(m.user).not.toHaveBeenCalled();
     expect(m.telegram).not.toHaveBeenCalled();
+  });
+});
+
+describe("pruneNotifications", () => {
+  it("deletes in batches until a short batch, then waits an hour before running again", async () => {
+    m.executeRaw.mockResolvedValueOnce(5000).mockResolvedValueOnce(5000).mockResolvedValueOnce(12);
+    const now = 10 * 24 * 60 * 60 * 1000 * 100;
+
+    expect(await pruneNotifications(now)).toBe(10_012);
+    expect(m.executeRaw).toHaveBeenCalledTimes(3);
+
+    expect(await pruneNotifications(now + 30 * 60 * 1000)).toBe(0);
+    expect(m.executeRaw).toHaveBeenCalledTimes(3);
+
+    m.executeRaw.mockResolvedValueOnce(0);
+    expect(await pruneNotifications(now + 61 * 60 * 1000)).toBe(0);
+    expect(m.executeRaw).toHaveBeenCalledTimes(4);
   });
 });

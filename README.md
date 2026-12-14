@@ -88,6 +88,8 @@ Expected Caddy routing on the server:
 - `ventry.m-loeffler.de` -> `http://127.0.0.1:5000`
 - `dev-ventry.m-loeffler.de` -> `http://127.0.0.1:5001`
 
+Keep both ports bound to `127.0.0.1` so every request passes through Caddy. The sign-in and sign-up rate limits use the client address from the `X-Forwarded-For` header that Caddy sets. A client that reaches the app directly can send its own header and avoid the limit.
+
 Deployment prerequisites on the server:
 
 - `/docker/ventry/.dev.env`

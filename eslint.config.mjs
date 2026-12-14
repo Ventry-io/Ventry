@@ -34,14 +34,6 @@ const config = [
       }],
     },
   },
-  {
-    // React Compiler rules: the compiler is not enabled here, so these report without failing the run.
-    rules: {
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/preserve-manual-memoization": "warn",
-      "react-hooks/refs": "warn",
-    },
-  },
 ];
 
 export default config;

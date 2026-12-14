@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { 
   Box, 
   Button, 
@@ -40,9 +40,11 @@ interface EventListProps {
 
 export default function EventList({ initialEvents }: EventListProps) {
   const [events, setEvents] = useState<SerializedEvent[]>(initialEvents);
-  useEffect(() => {
+  const [syncedEvents, setSyncedEvents] = useState(initialEvents);
+  if (syncedEvents !== initialEvents) {
+    setSyncedEvents(initialEvents);
     setEvents(initialEvents);
-  }, [initialEvents]);
+  }
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

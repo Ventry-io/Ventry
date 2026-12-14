@@ -220,6 +220,14 @@ export default function OrgSettings() {
     void load();
   }, [load]);
 
+  const updateOrg = (updated: OrgSummary) =>
+    setOrgs((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)));
+  const removeOrg = (orgId: string) => {
+    const remaining = orgs.filter((o) => o.id !== orgId);
+    setOrgs(remaining);
+    setSelectedOrgId(remaining[0]?.id ?? null);
+  };
+
   if (loading) {
     return (
       <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
@@ -288,16 +296,8 @@ export default function OrgSettings() {
         key={selectedOrg.id}
         org={selectedOrg}
         myAdminId={myAdminId}
-        onOrgUpdated={(updated) =>
-          setOrgs((prev) => prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)))
-        }
-        onOrgDeleted={() => {
-          setOrgs((prev) => {
-            const remaining = prev.filter((o) => o.id !== selectedOrg.id);
-            setSelectedOrgId(remaining[0]?.id ?? null);
-            return remaining;
-          });
-        }}
+        onOrgUpdated={updateOrg}
+        onOrgDeleted={() => removeOrg(selectedOrg.id)}
       />
     </Box>
   );
@@ -936,6 +936,7 @@ function OrgMembersTab({
       }
       setRemoveTarget(null);
       if (targetAdminId === myAdminId) {
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload: the admin layout caches the org list
         window.location.assign("/admin/organization");
       } else {
         await load();
@@ -1130,10 +1131,7 @@ function OrgInvitationsTab({
   }, [orgId]);
 
   useEffect(() => {
-    if (!eventId) {
-      setDepartments([]);
-      return;
-    }
+    if (!eventId) return;
     let active = true;
     fetch(`/api/admin/organizations/${orgId}/crew?eventId=${eventId}`)
       .then((res) => (res.ok ? res.json() : { departments: [] }))
@@ -1304,7 +1302,7 @@ function OrgInvitationsTab({
                   onChange={(e) => setDepartmentId(e.target.value || null)}
                 >
                   <MenuItem value="">Unassigned</MenuItem>
-                  {departments.map((d) => (
+                  {(eventId ? departments : []).map((d) => (
                     <MenuItem key={d.id} value={d.id}>
                       {d.name}
                     </MenuItem>

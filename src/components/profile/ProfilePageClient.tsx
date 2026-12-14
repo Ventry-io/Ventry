@@ -505,6 +505,7 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
         throw new Error('Failed to delete account');
       }
 
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload drops the deleted session's client state
       window.location.href = '/';
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete account');

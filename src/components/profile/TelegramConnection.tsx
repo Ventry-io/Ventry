@@ -19,13 +19,12 @@ export default function TelegramConnection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const response = await fetch("/api/user/telegram");
+  const load = useCallback(() => fetch("/api/user/telegram").then(async (response) => {
     if (!response.ok) throw new Error("Could not load Telegram status.");
     const next = (await response.json()) as Status;
     setStatus(next);
     return next;
-  }, []);
+  }), []);
 
   useEffect(() => {
     load().catch((err: Error) => setError(err.message));

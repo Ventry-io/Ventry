@@ -84,6 +84,7 @@ export default function InvitePage() {
         return;
       }
       setDone("accepted");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload: the admin layout caches the org list
       setTimeout(() => window.location.assign(`/admin/organization?orgFilter=${encodeURIComponent(invite.organizationId)}`), 2000);
     } catch {
       setActionError("Failed to accept invitation");

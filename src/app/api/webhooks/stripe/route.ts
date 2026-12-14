@@ -3,6 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { prisma } from "@/lib/prisma/prisma";
 import type Stripe from "stripe";
 import { confirmPaymentFromIntent } from "@/lib/payments/confirm";
+import { createNotification } from "@/lib/notifications";
 
 export async function POST(req: NextRequest) {
   const body = await req.text();
@@ -28,6 +29,18 @@ export async function POST(req: NextRequest) {
         const result = await confirmPaymentFromIntent(intent);
         // Rejected = stale/cheaper/foreign intent (#180). Ack so Stripe stops retrying; money needs a manual refund.
         if (result === "rejected") console.error(`Rejected payment_intent.succeeded ${intent.id}; review and refund.`);
+        break;
+      }
+      case "payment_intent.payment_failed": {
+        // The payment stays PENDING and a retry creates a new intent; delayed methods fail after the user has left.
+        const intent = event.data.object as Stripe.PaymentIntent;
+        const payment = await prisma.payment.findFirst({
+          where: { stripePaymentIntentId: intent.id, paymentStatus: "PENDING" },
+          select: { userId: true, registration: { select: { eventId: true } } },
+        });
+        if (payment) {
+          await createNotification(payment.userId, "SYSTEM", "Payment failed", "Your payment did not go through. Open the event to try again.", `/events/${payment.registration.eventId}`);
+        }
         break;
       }
       case "charge.refunded": {

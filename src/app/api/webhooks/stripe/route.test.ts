@@ -11,7 +11,7 @@ vi.mock("@/lib/stripe", () => ({
 
 vi.mock("@/lib/prisma/prisma", () => {
   const prisma = {
-    payment: { findUnique: vi.fn(), updateMany: vi.fn() },
+    payment: { findUnique: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
     registration: { updateMany: vi.fn() },
     $transaction: vi.fn(),
   };
@@ -19,9 +19,12 @@ vi.mock("@/lib/prisma/prisma", () => {
   return { prisma };
 });
 
+vi.mock("@/lib/notifications", () => ({ createNotification: vi.fn() }));
+
 import * as stripeWebhookRoute from "@/app/api/webhooks/stripe/route";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe } from "@/lib/stripe";
+import { createNotification } from "@/lib/notifications";
 
 const mockedConstructEvent = stripe.webhooks.constructEvent as unknown as ReturnType<typeof vi.fn>;
 const mockedFindPayment = prisma.payment.findUnique as unknown as ReturnType<typeof vi.fn>;
@@ -119,6 +122,16 @@ describe("App Router: /api/webhooks/stripe", () => {
     expect((await post()).status).toBe(200);
     expect(mockedUpdatePayment).not.toHaveBeenCalled();
     expect(mockedUpdateRegistration).not.toHaveBeenCalled();
+  });
+
+  it("tells the user when the stored intent fails and leaves the payment pending", async () => {
+    vi.mocked(prisma.payment.findFirst).mockResolvedValueOnce({ userId: "user-1", registration: { eventId: 42 } } as never);
+    mockedConstructEvent.mockReturnValue({ type: "payment_intent.payment_failed", data: { object: intent({ status: "requires_payment_method" }) } });
+
+    expect((await post()).status).toBe(200);
+    expect(prisma.payment.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { stripePaymentIntentId: "pi_current", paymentStatus: "PENDING" } }));
+    expect(createNotification).toHaveBeenCalledWith("user-1", "SYSTEM", "Payment failed", expect.any(String), "/events/42");
+    expect(mockedUpdatePayment).not.toHaveBeenCalled();
   });
 
   it("never revives a payment that is not pending", async () => {

@@ -353,7 +353,7 @@ export async function PATCH(
 
                 const approvalJustGranted = current.event.requireApproval && status === "APPROVED" && current.status !== "APPROVED";
                 if (approvalJustGranted) {
-                    const dueAfterApproval = Math.max(0, newSelectionCents - completedCents);
+                    const dueAfterApproval = Math.max(0, newSelectionCents + current.stayFeeCents - completedCents);
                     const activePendingPayment = await tx.payment.findFirst({
                         where: {
                             registrationId: id,

@@ -213,6 +213,7 @@ async function processOperation(
       status: registration.status,
       expiresAt: registration.expiresAt,
       checkedInAt: registration.checkedInAt,
+      stayFeeCents: registration.stayFeeCents,
       payments: registration.payments,
       registrationItems: registration.registrationItems,
       scanOnce,

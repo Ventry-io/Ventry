@@ -224,5 +224,6 @@ describe("POST /api/event/[id]/attend", () => {
 
     expect(response.status).toBe(201);
     expect(tx.payment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ amountCents: 1000 }) }));
+    expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ stayFeeCents: 0 }) }));
   });
 });

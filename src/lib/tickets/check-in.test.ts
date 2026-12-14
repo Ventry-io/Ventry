@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getCheckInEligibility, type CheckInEligibilityInput } from "./check-in";
 
-const base: CheckInEligibilityInput = { status: "CONFIRMED", expiresAt: null, checkedInAt: null, payments: [], registrationItems: [{ priceAtBookingCents: 0 }], scanOnce: false, requireApproval: false };
+const base: CheckInEligibilityInput = { status: "CONFIRMED", expiresAt: null, checkedInAt: null, stayFeeCents: 0, payments: [], registrationItems: [{ priceAtBookingCents: 0 }], scanOnce: false, requireApproval: false };
 const eligible = (overrides: Partial<CheckInEligibilityInput>) => getCheckInEligibility({ ...base, ...overrides }).eligible;
 
 describe("getCheckInEligibility", () => {
@@ -36,6 +36,8 @@ describe("getCheckInEligibility", () => {
 
   it("rejects a priced booking without any payment row (approval switched off later)", () => {
     expect(eligible({ status: "PENDING", registrationItems: [{ priceAtBookingCents: 5000 }] })).toBe(false);
+    // Free room, but early-arrival fee owed.
+    expect(eligible({ status: "PENDING", stayFeeCents: 3000 })).toBe(false);
   });
 
   it("enforces scanOnce", () => {

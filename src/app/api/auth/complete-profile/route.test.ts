@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 const prismaMock = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   adminOrganization: { findUnique: vi.fn() },
+  adminOrganizationMembership: { count: vi.fn() },
   $transaction: vi.fn(),
 }));
 
@@ -107,6 +108,18 @@ describe("POST /api/auth/complete-profile - username handling", () => {
     const res = await POST(postRequest({ path: "ORGANIZER", organizerType: "INDIVIDUAL" }));
     expect(res.status).toBe(400);
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a second organization for an organizer who already belongs to one", async () => {
+    const body = { ...VALID_ATTENDEE_BODY, path: "ORGANIZER", organizerType: "ORGANIZATION", orgName: "Second Org", orgSlug: "second-org" };
+    prismaMock.adminOrganizationMembership.count.mockResolvedValue(1);
+    const res = await POST(postRequest(body));
+    expect(res.status).toBe(409);
+    expect(prismaMock.adminOrganizationMembership.count).toHaveBeenCalledWith({ where: { admin: { userId: USER_ID } } });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+
+    prismaMock.adminOrganizationMembership.count.mockResolvedValue(0);
+    expect((await POST(postRequest(body))).status).toBe(200);
   });
 
   it("401s when unauthenticated", async () => {

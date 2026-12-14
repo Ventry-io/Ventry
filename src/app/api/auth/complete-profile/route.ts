@@ -73,6 +73,13 @@ export async function POST(req: NextRequest) {
   const data = parsed.data;
   const userId = session.user.id;
 
+  if (data.path === "ORGANIZER" && data.organizerType === "ORGANIZATION") {
+    // Same rule as POST /api/admin/organizations: onboarding must not hand out a second organization.
+    if (await prisma.adminOrganizationMembership.count({ where: { admin: { userId } } })) {
+      return NextResponse.json({ error: "Cannot create organization: already a member of an organization" }, { status: 409 });
+    }
+  }
+
   if (data.organizerType === "ORGANIZATION" && data.orgSlug) {
     const slugTaken = await prisma.adminOrganization.findUnique({
       where: { slug: data.orgSlug },

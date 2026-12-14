@@ -502,7 +502,8 @@ export default function ProfilePageClient({ user, isOrganization = false, isOrga
       });
 
       if (!response.ok) {
-        throw new Error('Failed to delete account');
+        const body: unknown = await response.json().catch(() => null);
+        throw new Error(body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' ? body.error : 'Failed to delete account');
       }
 
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload drops the deleted session's client state

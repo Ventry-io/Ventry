@@ -5,6 +5,8 @@ import { getSession } from "@/lib/auth/session";
 import { userSchema } from "@/types/user";
 import { z } from "zod";
 
+const DELETE_ACCOUNT_SESSION_MAX_AGE_MS = 15 * 60_000;
+
 // GET: Retrieve the signed-in user's own profile. Other users' private data (email, address) is never exposed.
 export async function GET(req: NextRequest) {
   try {
@@ -165,6 +167,11 @@ export async function DELETE(req: NextRequest) {
     // Users can only delete their own account
     if (userId !== session.user.id) {
       return NextResponse.json({ error: "Forbidden - You can only delete your own account" }, { status: 403 });
+    }
+
+    // A session left open or stolen must not be enough for an irreversible delete.
+    if (Date.now() - new Date(session.session.createdAt).getTime() > DELETE_ACCOUNT_SESSION_MAX_AGE_MS) {
+      return NextResponse.json({ error: "Sign in again to delete your account. This is only possible for 15 minutes after signing in." }, { status: 403 });
     }
 
     // Check if user exists

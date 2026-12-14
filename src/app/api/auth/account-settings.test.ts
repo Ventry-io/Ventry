@@ -83,6 +83,31 @@ describe('Better Auth 1.7 compatibility', () => {
   });
 });
 
+describe('Profile updates through /update-user', () => {
+  const updateUser = (body: Record<string, unknown>) => auth.handler(new Request(`${BASE_URL}/api/auth/update-user`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', origin: BASE_URL, cookie },
+    body: JSON.stringify(body),
+  }));
+
+  it.each([
+    ['an oversized legal name', { legalName: 'L'.repeat(201) }],
+    ['an oversized name suggestion', { oauthLegalNameSuggestion: 'S'.repeat(201) }],
+    ['an oversized postal code', { addressPostalCode: 'P'.repeat(41) }],
+    ['an unknown country', { addressCountry: 'not-a-country' }],
+    ['an oversized display name', { name: 'A'.repeat(256) }],
+  ])('rejects %s', async (_name, body) => {
+    const before = { ...db.user[0] };
+    expect((await updateUser(body)).status).toBe(400);
+    expect(db.user[0]).toEqual(before);
+  });
+
+  it('stores values inside the limits', async () => {
+    expect((await updateUser({ legalName: 'Alice Example', addressCountry: 'DE' })).status).toBe(200);
+    expect(db.user[0]).toMatchObject({ legalName: 'Alice Example', addressCountry: 'DE' });
+  });
+});
+
 describe('Verified email changes', () => {
   it('creates a minimal account and resumes the original destination after email verification', async () => {
     const response = await auth.api.signUpEmail({

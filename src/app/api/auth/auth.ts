@@ -16,7 +16,7 @@ import { TELEGRAM_PROVIDER_ID, onTelegramAccountCreated, provesPlaceholderReplac
 import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "@/lib/auth/oauth-proxy";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
-import { signUpAdditionalFieldsSchema } from "@/types/schemas/signup";
+import { signUpAdditionalFieldsSchema, updateUserFieldsSchema } from "@/types/schemas/signup";
 import { resolveUniqueUsername, sanitizeUsername, isUsernameAvailable } from "@/lib/user/unique-name";
 
 const cookiePrefix = "VENTRY";
@@ -84,6 +84,12 @@ export const auth = betterAuth({
             // user.image is only set from the OAuth profile; a client value would feed the avatar import (SSRF, #183).
             if (ctx.path === "/update-user" && ctx.body && "image" in ctx.body) {
                 throw new APIError("BAD_REQUEST", { message: "Upload profile pictures from your profile page." });
+            }
+            if (ctx.path === "/update-user") {
+                const profile = updateUserFieldsSchema.safeParse(ctx.body ?? {});
+                if (!profile.success) {
+                    throw new APIError("BAD_REQUEST", { message: profile.error.issues[0]?.message ?? "Invalid profile data" });
+                }
             }
             // Telegram login only via redirect: a client-submitted ID token could be replayed without our nonce.
             if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {

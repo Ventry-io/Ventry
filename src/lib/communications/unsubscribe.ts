@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
+import { getSession } from "@/lib/auth/session";
 
 // An empty key would make every unsubscribe link forgeable.
 function requireSecret() {
@@ -57,10 +58,14 @@ export function unsubscribeHandlers(scope: UnsubscribeScope, data: { marketingOp
       const params = req.nextUrl.searchParams;
       const registrationId = params.get("registrationId");
       const token = params.get("token");
-      if (!registrationId || !token || !verifyUnsubscribeToken(registrationId, token, scope)) {
+      const tokenValid = Boolean(registrationId && token && verifyUnsubscribeToken(registrationId, token, scope));
+      // Mails sent before signed links carry no token: the signed-in owner may still unsubscribe their own registration.
+      const ownerId = !tokenValid && registrationId ? (await getSession(req.headers))?.user?.id : undefined;
+      if (!registrationId || (!tokenValid && !ownerId)) {
         return NextResponse.json({ error: "Invalid unsubscribe link" }, { status: 400 });
       }
-      const registration = await prisma.registration.update({ where: { id: registrationId }, data, select: { eventId: true } }).catch(() => null);
+      const where = tokenValid ? { id: registrationId } : { id: registrationId, userId: ownerId };
+      const registration = await prisma.registration.update({ where, data, select: { eventId: true } }).catch(() => null);
       if (!registration) return NextResponse.json({ error: "Invalid unsubscribe link" }, { status: 400 });
       // The confirmation form sends `confirm`; mail clients send `List-Unsubscribe=One-Click` and want a plain 2xx.
       const form = await req.formData().catch(() => null);

@@ -389,8 +389,7 @@ describe('Capacity Limit Integration Test', () => {
     req = createRegisterRequest(String(EVENT_ID), { productId: PRODUCT_ID });
     res = await POST(req, { params: Promise.resolve({ id: String(EVENT_ID) }) });
     
-    // Should fail (Error caught from transaction)
-    expect(res.status).toBe(500); // 500 because we threw "Already registered" inside transaction
+    expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error).toBe("Already registered for this event");
   });

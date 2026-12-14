@@ -8,6 +8,20 @@ import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
 import { registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
+import { z } from "zod";
+
+const attendBodySchema = z.object({
+    productIds: z.array(z.string()).max(100).optional(),
+    productId: z.string().optional(),
+    preferences: z.unknown().optional(),
+});
+
+/** A refusal the attendee can act on; everything else is reported as a plain 500. */
+class RegistrationRefused extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+    }
+}
 
 const availabilityEventInclude = {
     products: {
@@ -135,9 +149,13 @@ export async function POST(
 
         await releaseExpiredPendingRegistrations(eventId);
 
-        const body = await req.json();
+        const parsedBody = attendBodySchema.safeParse(await req.json().catch(() => null));
+        if (!parsedBody.success) {
+            return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+        }
+        const body = parsedBody.data;
         // Support both old format (single productId) and new format (productIds array)
-        const productIds: string[] = Array.from(new Set((body.productIds || (body.productId ? [body.productId] : [])).filter(Boolean)));
+        const productIds = Array.from(new Set((body.productIds ?? (body.productId ? [body.productId] : [])).filter(Boolean)));
         const parsedPreferences = registrationPreferencesSchema.safeParse(body.preferences ?? {});
         if (!parsedPreferences.success) {
             return NextResponse.json({ error: "Invalid registration preferences" }, { status: 400 });
@@ -158,6 +176,9 @@ export async function POST(
 
         if (event.registrationOpensAt && new Date() < new Date(event.registrationOpensAt)) {
             return NextResponse.json({ error: "Registration is not yet open" }, { status: 403 });
+        }
+        if (event.endDate < new Date()) {
+            return NextResponse.json({ error: "This event has already ended" }, { status: 403 });
         }
 
         // 2. Validate Products & Check Redis Availability
@@ -186,7 +207,7 @@ export async function POST(
                     totalCents += product.priceCents;
                 } else {
                     if (!product.allowWaitlist) {
-                        throw new Error(`Product "${product.name}" is sold out.`);
+                        throw new RegistrationRefused(`Product "${product.name}" is sold out.`, 403);
                     }
                     waitlistProductIds.push(product.id);
                 }
@@ -246,13 +267,13 @@ export async function POST(
                 !existing.payments.some((payment) => payment.paymentStatus === "COMPLETED");
 
             if (existing && !canReuseExistingRegistration) {
-                 throw new Error("Already registered for this event");
+                 throw new RegistrationRefused("Already registered for this event", 409);
             }
 
             if (event.maxRegistrations && confirmedProductIds.length > 0) {
                 const activeRegistrationCount = await countActiveRegistrations(tx, eventId);
                 if (activeRegistrationCount >= event.maxRegistrations) {
-                    throw new Error("Registration is full");
+                    throw new RegistrationRefused("Registration is full", 403);
                 }
             }
 
@@ -343,7 +364,7 @@ export async function POST(
                     });
                     
                     if (updated.count === 0) {
-                        throw new Error(`System Error: Capacity mismatch for product ${p.name}. Please try again.`);
+                        throw new RegistrationRefused(`Product "${p.name}" just sold out. Please try again.`, 409);
                     }
                 } else {
                     await tx.product.update({
@@ -417,9 +438,10 @@ export async function POST(
             }, { status: 409 });
         }
 
-        const message = error instanceof Error ? error.message : "Internal Server Error";
-        const status = message.includes("sold out") || message === "Registration is full" ? 403 : 500;
+        if (error instanceof RegistrationRefused) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
 
-        return NextResponse.json({ error: message }, { status });
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

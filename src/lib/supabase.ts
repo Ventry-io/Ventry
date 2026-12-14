@@ -145,6 +145,13 @@ export function storageObjectFromUrl(value: string) {
     }
 }
 
+/** True for an image the community upload route stored for this author in this event; any other URL would load from a host the author picks. */
+export function isCommunityUpload(value: string, eventId: number, userId: string) {
+    const object = storageObjectFromUrl(value);
+    const folder = `community/${eventId}/${userId}/`;
+    return object?.bucket === getBucketName("profile") && object.path.startsWith(folder) && /^[\w-]+\.(?:jpg|gif)$/.test(object.path.slice(folder.length));
+}
+
 export const COMMUNITY_IMAGE_URL_TTL = 24 * 60 * 60;
 
 /** Maps stored community image URLs to fresh short-lived ones; foreign URLs and failed signings are left out. */

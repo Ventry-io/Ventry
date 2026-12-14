@@ -16,6 +16,7 @@ import {
   communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
+import { isCommunityUpload } from "@/lib/supabase";
 import { prisma } from "@/lib/prisma/prisma";
 import { createCommunityPostSchema, listCommunityPostsSchema } from "@/types/schemas/community";
 
@@ -99,8 +100,9 @@ export async function POST(req: NextRequest) {
     const event = await loadCommunityEvent(parsed.data.eventId);
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
-    await assertNotFlooding(actor.id);
     const imageUrls = parsed.data.type === "IMAGE" ? parsed.data.imageUrls : [];
+    if (!imageUrls.every(url => isCommunityUpload(url, event.id, actor.id))) throw new CommunityError(422, "Upload images instead of linking to them");
+    await assertNotFlooding(actor.id);
     const linkUrl = parsed.data.type === "LINK" ? parsed.data.linkUrl || null : null;
     const feedbacks = parsed.data.feedbacks.length > 0
       ? parsed.data.feedbacks.map(feedback => ({

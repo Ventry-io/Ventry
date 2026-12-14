@@ -29,7 +29,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-import { deleteEventMedia, storageObjectFromUrl } from "./supabase";
+import { deleteEventMedia, isCommunityUpload, storageObjectFromUrl } from "./supabase";
 
 beforeEach(() => {
   vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
@@ -71,5 +71,20 @@ describe("storageObjectFromUrl", () => {
     expect(storageObjectFromUrl("https://abc.supabase.co/storage/v1/object/public/banners/events/1/page/x.jpg")).toEqual({ bucket: "banners", path: "events/1/page/x.jpg" });
     expect(storageObjectFromUrl("https://other.supabase.co/storage/v1/object/sign/banners/x.jpg")).toBeNull();
     expect(storageObjectFromUrl("not a url")).toBeNull();
+  });
+});
+
+describe("isCommunityUpload", () => {
+  const url = (path: string, bucket = "Ventry%20Profile%20Pictures") => `https://abc.supabase.co/storage/v1/object/sign/${bucket}/${path}?token=1`;
+
+  it("accepts only files the upload route stored for this author and event", () => {
+    expect(isCommunityUpload(url("community/7/user-1/community-1-abc.jpg"), 7, "user-1")).toBe(true);
+    expect(isCommunityUpload(url("community/7/user-1/community-1-abc.gif"), 7, "user-1")).toBe(true);
+    expect(isCommunityUpload(url("community/7/user-2/community-1-abc.jpg"), 7, "user-1")).toBe(false);
+    expect(isCommunityUpload(url("community/71/user-1/community-1-abc.jpg"), 7, "user-1")).toBe(false);
+    expect(isCommunityUpload(url("community/7/user-1/..%2F..%2F8%2Fuser-2%2Fx.jpg"), 7, "user-1")).toBe(false);
+    expect(isCommunityUpload(url("users/user-1/avatar.jpg"), 7, "user-1")).toBe(false);
+    expect(isCommunityUpload(url("community/7/user-1/community-1-abc.jpg", "banners"), 7, "user-1")).toBe(false);
+    expect(isCommunityUpload("https://tracker.example/storage/v1/object/sign/x/community/7/user-1/a.jpg", 7, "user-1")).toBe(false);
   });
 });

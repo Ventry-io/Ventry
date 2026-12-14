@@ -10,10 +10,13 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import Box from "@mui/material/Box";
+import Divider from "@mui/material/Divider";
 import { getCallbackPath } from "@/lib/auth/callback";
 import CircularProgress from "@mui/material/CircularProgress";
 import LastUsedIndicator from "./LastUsedIndicator";
+import { BRAND_NAME } from "@/lib/brand";
 import Telegram from "@mui/icons-material/Telegram";
+import { NotYetRegistered } from "./template";
 
 // All recognised status messages keyed by their URL param value.
 // Priority is determined by the order they are checked below.
@@ -197,12 +200,12 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
             </Typography>
             {linkProvider ? (
               <Typography variant="body2">
-                This email already has a Ventry account. Sign in with your password or passkey below, and we will
+                This email already has a {BRAND_NAME} account. Sign in with your password or passkey below, and we will
                 link your {linkProvider === "github" ? "GitHub" : "Google"} account right after.
               </Typography>
             ) : (
               <Typography variant="body2">
-                This email already has a Ventry account. Sign in below, then link this login under Profile → Linked Accounts.
+                This email already has a {BRAND_NAME} account. Sign in below, then link this login under Profile → Linked Accounts.
               </Typography>
             )}
           </Alert>
@@ -240,27 +243,25 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
 
       <Stack spacing={3}>
         <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} linkProvider={linkProvider} />
-        <Typography variant="subtitle2" color="text.secondary" align="center">
-          Or
-        </Typography>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={2} justifyContent="center">
+        <Divider sx={{ color: "text.secondary", typography: "body2" }}>or continue with</Divider>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
           {telegramLogin && (
             <LoginMethodBox>
-              <Button variant="outlined" color="secondary" startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
-                Continue with Telegram
+              <Button variant="outlined" fullWidth startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
+                Telegram
               </Button>
               <LastUsedIndicator loginMethod="telegram" />
             </LoginMethodBox>
           )}
           <LoginMethodBox>
-            <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
-              Sign in with Google
+            <Button variant="outlined" fullWidth disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
+              Google
             </Button>
             <LastUsedIndicator loginMethod="google" />
           </LoginMethodBox>
           <LoginMethodBox>
-            <Button variant="outlined" color="secondary" disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
-              Sign in with GitHub
+            <Button variant="outlined" fullWidth disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
+              GitHub
             </Button>
             <LastUsedIndicator loginMethod="github" />
           </LoginMethodBox>
@@ -268,6 +269,7 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
         <Typography variant="caption" color="text.secondary" align="center">
           A Passkey lets you sign in without a password. If you don&apos;t have one yet, create it.
         </Typography>
+        <NotYetRegistered />
       </Stack>
   </>
   );
@@ -275,7 +277,7 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
 
 function LoginMethodBox({ children }: { children: React.ReactNode }) {
   return (
-    <Box sx={{ mt: 2, display: "flex", flexDirection: "column", gap: 2 }}>
+    <Box sx={{ flex: 1, display: "flex", flexDirection: "column", gap: 1 }}>
       {children}
     </Box>
   );

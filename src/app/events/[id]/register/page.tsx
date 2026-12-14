@@ -128,7 +128,8 @@ async function RegisterEventPageContent({
         event={serializedEvent} 
         userId={session.user.id} 
         editMode={resolvedEditMode}
-        initialRegistration={existingRegistration as unknown as {
+        // Organizer notes (change reasons) and the scanning admin stay server-side (rule 15).
+        initialRegistration={(existingRegistration && (({ notes: _notes, checkedInByAdminId: _admin, ...rest }) => rest)(existingRegistration)) as unknown as {
           id: string;
           preferences: {
             productId?: string;

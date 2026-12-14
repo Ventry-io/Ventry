@@ -7,6 +7,7 @@ import {
   communityPostInclude,
   loadCommunityActor,
   serializeCommunityPost,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
@@ -101,7 +102,7 @@ export async function POST(
       where: { id: post.id },
       include: communityPostInclude,
     });
-    const serialized = serializeCommunityPost(updatedPost, actor.id);
+    const serialized = serializeCommunityPost(updatedPost, actor.id, undefined, await communityOrganizerIds(updatedPost.eventId));
 
     return NextResponse.json(
       {

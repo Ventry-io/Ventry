@@ -147,6 +147,14 @@ describe("serializeCommunityPost — mention pass-through to preloaded comments"
     expect(result.comments[0].mentionedUsers).toEqual([{ id: "u-alice", name: "Alice", username: "alice" }]);
   });
 
+  it("shows the Organizer badge only for this event's organizers, never for a global isAdmin author", () => {
+    const post = makePost([{ mentionedUserIds: [] }]);
+    (post.author as unknown as { isAdmin: boolean }).isAdmin = true;
+
+    expect(serializeCommunityPost(post, null).author.isAdmin).toBe(false);
+    expect(serializeCommunityPost(post, null, undefined, new Set([post.author.id])).author.isAdmin).toBe(true);
+  });
+
   it("includes commentCount from _count.comments", () => {
     const post = makePost([{ mentionedUserIds: [] }, { mentionedUserIds: [] }]);
 

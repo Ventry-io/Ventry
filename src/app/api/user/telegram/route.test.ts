@@ -63,10 +63,10 @@ describe("/api/user/telegram", () => {
   });
 
   it("creates a deep link for the official bot", async () => {
-    m.botFor.mockResolvedValue({ username: "VentryBot", organizationId: null });
+    m.botFor.mockResolvedValue({ key: "official", username: "VentryBot", organizationId: null });
     const body = await (await POST(req("POST", {}))).json();
     expect(body.url).toBe("https://t.me/VentryBot?start=code123");
-    expect(m.token).toHaveBeenCalledWith("u1");
+    expect(m.token).toHaveBeenCalledWith("u1", "official");
   });
 
   it("404s for an organization without its own bot instead of silently using the official one", async () => {

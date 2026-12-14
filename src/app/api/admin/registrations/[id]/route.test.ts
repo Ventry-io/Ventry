@@ -56,6 +56,19 @@ describe("PATCH /api/admin/registrations/[id] permission scopes", () => {
     expect(auth).toHaveBeenCalledWith(6, "STRIPE_FINANCES", expect.anything(), true);
   });
 
+  it("needs HOTEL_MANAGEMENT to add free extra nights", async () => {
+    const res = await patch({ preferences: { productId: "ticket-a", earlyArrival: true, lateDeparture: true } });
+    expect(res.status).toBe(403);
+    expect(auth).toHaveBeenCalledWith(6, "HOTEL_MANAGEMENT", expect.anything(), true);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed preferences and oversized custom field data", async () => {
+    expect((await patch({ preferences: { productId: 42 } })).status).toBe(400);
+    expect((await patch({ customFieldData: { x: "a".repeat(30_000) } })).status).toBe(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("rejects unknown statuses", async () => {
     expect((await patch({ status: "VIP" })).status).toBe(400);
   });

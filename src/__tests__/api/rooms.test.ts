@@ -14,7 +14,7 @@ const p = vi.hoisted(() => {
     waitlistEntry: model("findMany", "deleteMany"),
     roomGroup: model("create", "findUniqueOrThrow", "findFirst", "findMany", "delete"),
     roomGroupMember: model("create", "findUnique", "findMany", "delete", "updateMany", "count"),
-    roomInvitation: model("findUnique", "findFirst", "findMany", "create", "updateMany"),
+    roomInvitation: model("findUnique", "findFirst", "findMany", "create", "updateMany", "count"),
     roomAssignment: model("findMany", "upsert", "delete"),
     hotelRoom: model("findFirst", "findMany"),
     roomAuditLog: model("create"),
@@ -121,6 +121,21 @@ beforeEach(() => {
 });
 
 describe("roommate invitations", () => {
+  it("stops invite/revoke loops from spamming an attendee", async () => {
+    session.mockResolvedValue({ user: { id: "alice" } });
+    p.roomGroup.create.mockResolvedValue({ id: "g1" });
+    p.roomGroup.findUniqueOrThrow.mockResolvedValueOnce(inviterGroup());
+    p.user.findUnique.mockImplementation(async ({ where }: { where: { username?: string; id?: string } }) =>
+      where.username === "bob" ? { id: "bob", email: "bob@ventry.test" } : { username: "alice" },
+    );
+    p.roomInvitation.count.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+
+    const sent = await invite(req("/api/event/1/room/invitations", { username: "bob" }), eventParams);
+    expect(sent.status).toBe(429);
+    expect(p.roomInvitation.create).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it("lets two attendees form a room group via invitation", async () => {
     session.mockResolvedValue({ user: { id: "alice" } });
     p.roomGroup.create.mockResolvedValue({ id: "g1" });

@@ -5,10 +5,10 @@ import { PostStatus } from "@/generated/prisma";
 
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
-    communityPost: { findUnique: vi.fn() },
+    communityPost: { findUnique: vi.fn(), count: vi.fn(async () => 0) },
     event: { findUnique: vi.fn() },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
-    communityComment: { findMany: vi.fn(), create: vi.fn() },
+    communityComment: { findMany: vi.fn(), create: vi.fn(), count: vi.fn(async () => 0) },
     registration: { findFirst: vi.fn() },
   },
 }));
@@ -272,6 +272,25 @@ describe("POST /api/community/posts/[postId]/comments", () => {
         data: expect.objectContaining({ mentionedUserIds: ["user-john"] }),
       }),
     );
+  });
+
+  it("only lets mentions reach participants of this event", async () => {
+    p.user.findMany.mockResolvedValue([]);
+    p.communityComment.create.mockResolvedValue({ ...mockCommentRow, mentionedUserIds: [] });
+
+    await POST(req(`http://localhost/comments`, "POST", { content: "Hey @[[stranger]]" }), PARAMS);
+
+    expect(p.user.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({
+      id: { in: ["stranger"] },
+      OR: expect.arrayContaining([{ registrations: { some: { eventId: EVENT_ID, status: { not: "CANCELLED" } } } }]),
+    }));
+  });
+
+  it("429s an author who floods the community", async () => {
+    (prisma as unknown as { communityComment: { count: ReturnType<typeof vi.fn> } }).communityComment.count.mockResolvedValueOnce(30);
+    const res = await POST(req(`http://localhost/comments`, "POST", { content: "spam" }), PARAMS);
+    expect(res.status).toBe(429);
+    expect(p.communityComment.create).not.toHaveBeenCalled();
   });
 
   it("resolves a plain @username (not picked from the suggestion dropdown) into a stable id token", async () => {

@@ -32,7 +32,8 @@ export async function GET(
     },
   });
 
-  if (!invitation) {
+  // Only the invited address may look at it: the token alone must not reveal org, permissions or the invitee.
+  if (!invitation || invitation.invitedEmail.toLowerCase() !== auth.user?.email?.toLowerCase()) {
     return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
   }
 
@@ -40,11 +41,8 @@ export async function GET(
     return NextResponse.json({ error: "Invitation is no longer pending", status: invitation.status }, { status: 410 });
   }
 
+  // GET never mutates (rule 9): expiry is derived on read.
   if (invitation.expiresAt < new Date()) {
-    await prisma.adminInvitation.update({
-      where: { id: invitation.id },
-      data: { status: AdminInvitationStatus.EXPIRED },
-    });
     return NextResponse.json({ error: "Invitation has expired" }, { status: 410 });
   }
 

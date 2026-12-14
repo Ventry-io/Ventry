@@ -2,6 +2,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 
+// An empty key would make every unsubscribe link forgeable.
+function requireSecret() {
+  if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not set");
+  return process.env.BETTER_AUTH_SECRET;
+}
+
 export type UnsubscribeScope = "marketing" | "community";
 
 const API_PATH: Record<UnsubscribeScope, string> = {
@@ -11,7 +17,7 @@ const API_PATH: Record<UnsubscribeScope, string> = {
 
 /** Unsubscribe links carry an HMAC so nobody can opt out other attendees by guessing ids (#192). */
 function sign(registrationId: string, scope: UnsubscribeScope) {
-  return createHmac("sha256", process.env.BETTER_AUTH_SECRET ?? "")
+  return createHmac("sha256", requireSecret())
     .update(`${scope}-unsubscribe:${registrationId}`)
     .digest("base64url");
 }

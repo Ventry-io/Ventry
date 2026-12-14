@@ -1,3 +1,4 @@
+import { uploadTooLarge } from "@/lib/helpers/body-size";
 import { type NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import {
@@ -28,6 +29,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (uploadTooLarge(req.headers, MAX_UPLOAD_BYTES)) {
+      return NextResponse.json({ error: "Image must be 6MB or smaller" }, { status: 413 });
+    }
     const formData = await req.formData();
     const eventId = Number(formData.get("eventId"));
     const file = formData.get("file") as File | null;
@@ -67,7 +71,7 @@ export async function POST(req: NextRequest) {
       processedBuffer = await sharp(bytes, { animated: true, limitInputPixels: 40_000_000 }).gif().toBuffer();
       fileName = `community-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.gif`;
     } else {
-      processedBuffer = await sharp(bytes)
+      processedBuffer = await sharp(bytes, { limitInputPixels: 40_000_000 })
         .rotate()
         .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
         .toFormat("jpeg", { quality: 82 })

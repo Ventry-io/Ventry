@@ -29,7 +29,8 @@ function normalizeOrigin(value: string | undefined): string | null {
 }
 
 function getTrustedOrigins() {
-  const origins = new Set(DEFAULT_SERVER_ACTION_ORIGINS);
+  // Production trusts only its configured URLs: the dev host is same-site and runs unreviewed branches.
+  const origins = new Set(process.env.NODE_ENV === "production" ? [] : DEFAULT_SERVER_ACTION_ORIGINS);
 
   for (const key of SERVER_ACTION_URL_ENV_KEYS) {
     const origin = normalizeOrigin(process.env[key]);

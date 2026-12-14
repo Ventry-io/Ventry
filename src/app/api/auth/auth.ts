@@ -10,7 +10,6 @@ import { hashPassword } from "@/lib/bcrypt";
 import { verifyPassword } from "@/lib/auth/verify";
 import { sendMail } from "@/lib/mail";
 import { escapeHtml, renderComponentToHTML } from "@/lib/helpers/html";
-import WelcomeMail from "@/components/emails/WelcomeMail";
 import EmailVerificationMail from "@/components/emails/EmailVerificationMail";
 import { getTrustedOrigins } from "@/lib/security/origins";
 import { TELEGRAM_PROVIDER_ID, onTelegramAccountCreated, provesPlaceholderReplacement, telegramLoginPlugins } from "@/lib/auth/telegram-login";
@@ -32,7 +31,14 @@ export const auth = betterAuth({
         enabled: true,
         window: 15 * 60,
         max: 100,
-        customRules: { "/send-verification-email": { window: 60, max: 1 } },
+        // Mail-sending endpoints: an unverified (Telegram) account can point change-email at any address,
+        // and the reset/verification mails go to arbitrary existing addresses. Keep them from becoming a mail cannon.
+        customRules: {
+            "/send-verification-email": { window: 60, max: 1 },
+            "/change-email": { window: 60 * 60, max: 3 },
+            "/request-password-reset": { window: 15 * 60, max: 3 },
+            "/two-factor/send-otp": { window: 5 * 60, max: 3 },
+        },
     },
     advanced: {
         cookiePrefix,
@@ -73,7 +79,7 @@ export const auth = betterAuth({
                 throw new APIError("BAD_REQUEST", { message: "Upload profile pictures from your profile page." });
             }
             // Telegram login only via redirect: a client-submitted ID token could be replayed without our nonce.
-            if (ctx.path === "/sign-in/social" && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
+            if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === TELEGRAM_PROVIDER_ID && ctx.body?.idToken) {
                 throw new APIError("BAD_REQUEST", { message: "Use the Telegram sign-in button." });
             }
             if (ctx.path === "/unlink-account") {
@@ -142,7 +148,13 @@ export const auth = betterAuth({
                 // that isn't subject to `input: false` field-stripping (see
                 // the `username` additionalField comment above), so this is
                 // the single choke point for auto-generating one.
-                before: async (user) => {
+                before: async (user, ctx) => {
+                    // Social sign-up with an address the provider has not verified: refusing it stops a pre-account
+                    // hijack (attacker claims victim@x via an unverified GitHub email, victim later resets the password
+                    // and uses an account the attacker can still enter). Email sign-up verifies by link instead.
+                    if (!user.emailVerified && ctx?.path !== "/sign-up/email" && !isPlaceholderEmail(user.email)) {
+                        throw new APIError("FORBIDDEN", { message: "Verify this email address with your provider first, or sign up with email." });
+                    }
                     const seed = (typeof user.name === "string" && user.name.trim()) || "user";
                     const username = await resolveUniqueUsername(sanitizeUsername(seed));
                     return { data: { username } };
@@ -260,8 +272,10 @@ export const auth = betterAuth({
             }
             // Send email verification using proper template
             try {
+                // The address is unverified, so it may belong to a stranger: never put the attacker-chosen
+                // display name into this mail (spam/phishing text from our domain).
                 const verificationHTML = await renderComponentToHTML(EmailVerificationMail, {
-                    userName: user.name,
+                    userName: "there",
                     verificationUrl: verificationUrl.toString(),
                     expiryHours: 24
                 });
@@ -354,34 +368,6 @@ export const auth = betterAuth({
                 }
             },
             disableSignUp: false // Allow new users to sign up via GitHub
-        }
-    },
-    events: {
-        signUp: {
-            after: async (context: unknown) => {
-                // Send welcome email after successful registration
-                const { user } = context as { user: { email: string; name: string } };
-                
-                if (user?.email && user?.name) {
-                    try {
-                        
-                        const welcomeHTML = await renderComponentToHTML(WelcomeMail, {
-                            userName: user.name,
-                            loginUrl: `${process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || 'https://local.dev:3443'}/login`
-                        });
-
-                        const { success, error } = await sendMail(
-                            user.email,
-                            "Welcome to Ventry!",
-                            welcomeHTML
-                        );
-
-                        if (!success) console.error("Failed to send welcome email:", error);
-                    } catch (err) {
-                        console.error("💥 Error sending welcome email:", err);
-                    }
-                }
-            }
         }
     }
 });

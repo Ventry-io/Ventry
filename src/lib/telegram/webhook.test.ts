@@ -34,7 +34,7 @@ describe("handleUpdate /start", () => {
   it("links the Telegram account and its private chat with a valid code", async () => {
     m.consume.mockResolvedValue("user-1");
     await handleUpdate(bot, dm("/start abc_DEF-1"));
-    expect(m.consume).toHaveBeenCalledWith("abc_DEF-1");
+    expect(m.consume).toHaveBeenCalledWith("abc_DEF-1", "official");
     expect(m.account.upsert).toHaveBeenCalledWith({
       where: { userId: "user-1" },
       create: { userId: "user-1", telegramId: 1001n, username: "fox", firstName: "Fox" },

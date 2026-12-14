@@ -67,7 +67,7 @@ describe("App Router: /api/admin/media/upload", () => {
   function post(fields: Record<string, string>) {
     const file = { size: 1024, arrayBuffer: vi.fn().mockResolvedValue(Buffer.from("raw")) } as unknown as File;
     return mediaRoute.POST({
-      headers: new Headers(),
+      headers: new Headers({ "content-length": "2048" }),
       formData: vi.fn().mockResolvedValue({ get: vi.fn((key: string) => key === "file" ? file : fields[key] ?? null) }),
     } as unknown as NextRequest);
   }

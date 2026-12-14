@@ -169,6 +169,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") {
@@ -229,6 +230,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") return mockFile;
@@ -260,6 +262,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") {
@@ -287,6 +290,7 @@ describe("App Router: /api/user/profile-picture", () => {
       mockedGetUserIdFromRequest.mockResolvedValue("user-1");
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockRejectedValue(new Error("Body exceeded size limit")),
       } as unknown as NextRequest;
 
@@ -360,6 +364,13 @@ describe("App Router: /api/user/profile-picture", () => {
         userId: "user-1",
         id: "pic-1",
       });
+    });
+
+    it("413s a body without a declared length before buffering it", async () => {
+      const formData = vi.fn();
+      const response = await profilePictureRoute.POST({ headers: new Headers(), formData } as unknown as NextRequest);
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(formData).not.toHaveBeenCalled();
     });
   });
 });

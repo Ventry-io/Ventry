@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { NotificationType, PostStatus } from "@/generated/prisma";
 import {
   CommunityError,
+  assertNotFlooding,
+  eventParticipantWhere,
   assertCanWriteInCommunity,
   assertCommunityEnabled,
   communityCommentInclude,
@@ -9,6 +11,7 @@ import {
   loadCommunityEvent,
   refreshCommunityCommentsProfilePictures,
   serializeCommunityComment,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
 import { createNotification } from "@/lib/notifications";
@@ -123,12 +126,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ post
     const page = hasMore ? comments.slice(0, parsed.data.limit) : comments;
 
     const allMentionedIds = [...new Set(page.flatMap(c => c.mentionedUserIds))];
-    const mentionedUsersById = await buildMentionedUsersMap(allMentionedIds);
+    const [mentionedUsersById, organizerIds] = await Promise.all([buildMentionedUsersMap(allMentionedIds), communityOrganizerIds(post.eventId)]);
     await refreshCommunityCommentsProfilePictures(page);
 
     return NextResponse.json(
       {
-        comments: page.map(c => serializeCommunityComment(c, mentionedUsersById)),
+        comments: page.map(c => serializeCommunityComment(c, mentionedUsersById, organizerIds)),
         nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
       },
       { status: 200 },
@@ -171,14 +174,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
     const event = await loadCommunityEvent(post.eventId);
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
+    await assertNotFlooding(actor.id);
 
     const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content) : parsed.data.content;
 
     // Client-sent ids and content tokens are both untrusted: cap them (notification spam) and keep only real users.
-    // ponytail: any existing user can be mentioned; restrict to event attendees if mention spam shows up.
     const candidateIds = [...new Set([...parsed.data.mentionedUserIds, ...parseMentionTokenIds(content)])].slice(0, MAX_MENTIONS);
     const mentionedUserIds = candidateIds.length === 0 ? [] : (await prisma.user.findMany({
-      where: { id: { in: candidateIds } },
+      where: { id: { in: candidateIds }, ...eventParticipantWhere(post.eventId) },
       select: { id: true },
     })).map(u => u.id);
 
@@ -269,7 +272,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
 
     return NextResponse.json(
       {
-        comment: serializeCommunityComment(comment, mentionedUsersById),
+        comment: serializeCommunityComment(comment, mentionedUsersById, await communityOrganizerIds(post.eventId)),
         pending: comment.status === PostStatus.PENDING,
       },
       { status: 201 },

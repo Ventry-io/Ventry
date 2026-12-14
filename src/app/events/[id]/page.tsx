@@ -361,7 +361,8 @@ async function EventDetailPageContent({
                 ) : registration ? (
                   <EventRegistrationStatus 
                     registration={{
-                      ...registration,
+                      // Organizer notes (change reasons) and the scanning admin stay server-side (rule 15).
+                      ...omitInternalRegistrationFields(registration),
                       expiresAt: registration.expiresAt?.toISOString(),
                       qrToken: qrTokenIfEligible(event.id, registration.ticketId, { ...registration, requireApproval: event.requireApproval }),
                     } as unknown as { id: string; status: string; ticketId: number; expiresAt?: string; qrToken: string | null; payments: { id: string; amount: number; paymentStatus: string; paymentProvider: string }[] }} 
@@ -476,3 +477,7 @@ async function EventDetailPageContent({
   );
 }
 
+function omitInternalRegistrationFields<T extends { notes: unknown; checkedInByAdminId: unknown }>(registration: T) {
+  const { notes: _notes, checkedInByAdminId: _admin, ...rest } = registration;
+  return rest;
+}

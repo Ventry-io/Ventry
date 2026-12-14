@@ -9,6 +9,8 @@ import { allowsEventEmail } from "@/lib/notification-preferences";
 import { cancelRegistrationAndReleaseCapacity, syncReleasedProductStocks } from "@/lib/events/registration-capacity";
 import { createNotification } from "@/lib/notifications";
 import { type RoomNotice, sendNotices } from "@/lib/rooms/common";
+import { registrationPreferencesSchema } from "@/lib/events/registration-selection";
+import { z } from "zod";
 
 type FinanceAction = "NONE" | "UPCHARGE_REQUIRED" | "MANUAL_REFUND_RECOMMENDED";
 
@@ -76,12 +78,25 @@ export async function PATCH(
 
         const {
             status,
-            preferences,
+            preferences: rawPreferences,
             customFieldData,
             paymentStatus,
             paymentAmount,
             notes: changeReason
         } = body;
+
+        // Client JSON is never stored as-is (rule 10): parse preferences, bound custom field data.
+        const parsedPreferences = rawPreferences === undefined ? undefined : adminPreferencesSchema.safeParse(rawPreferences);
+        if (parsedPreferences && !parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid preferences" }, { status: 400 });
+        }
+        const preferences = parsedPreferences?.data;
+        if (customFieldData !== undefined && (typeof customFieldData !== "object" || customFieldData === null || Array.isArray(customFieldData) || JSON.stringify(customFieldData).length > 20_000)) {
+            return NextResponse.json({ error: "Invalid custom field data" }, { status: 400 });
+        }
+        if (paymentStatus !== undefined && !["PENDING", "COMPLETED", "FAILED", "REFUNDED"].includes(paymentStatus)) {
+            return NextResponse.json({ error: "Invalid payment status" }, { status: 400 });
+        }
 
         // 1. Fetch current state for diffing
         const current = await prisma.registration.findUnique({
@@ -118,6 +133,15 @@ export async function PATCH(
         if (ticketChange) {
           const financeAuth = await checkEventAdminAuth(current.eventId, "STRIPE_FINANCES", req.headers, true);
           if (!financeAuth.authorized) return forbiddenResponse(financeAuth.error);
+        }
+
+        // Hotel nights cost money and are hotel staff's call: stay changes need HOTEL_MANAGEMENT (rule 16).
+        const previousPreferences = (current.preferences ?? {}) as Record<string, unknown>;
+        const stayChange = preferences && (["needsHotel", "earlyArrival", "lateDeparture", "accommodationId"] as const)
+            .some((key) => (preferences[key] ?? null) !== (previousPreferences[key] ?? null));
+        if (stayChange) {
+          const hotelAuth = await checkEventAdminAuth(current.eventId, "HOTEL_MANAGEMENT", req.headers, true);
+          if (!hotelAuth.authorized) return forbiddenResponse(hotelAuth.error);
         }
 
         // Granting access (APPROVED, or CONFIRMED which is check-in eligible) requires EVENT_APPROVAL.
@@ -505,3 +529,7 @@ export async function PATCH(
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
+
+const adminPreferencesSchema = registrationPreferencesSchema.extend({
+    productIds: z.array(z.string().max(64)).max(20).optional(),
+});

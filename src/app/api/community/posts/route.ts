@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { ModerationAction, PostStatus } from "@/generated/prisma";
 import {
   CommunityError,
+  assertNotFlooding,
   assertCanWriteInCommunity,
   assertCommunityEnabled,
   buildMentionMapForPosts,
@@ -11,6 +12,7 @@ import {
   loadCommunityEvent,
   refreshCommunityPostsProfilePictures,
   serializeCommunityPost,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
@@ -60,12 +62,12 @@ export async function GET(req: NextRequest) {
     const hasMore = posts.length > parsed.data.limit;
     const page = hasMore ? posts.slice(0, parsed.data.limit) : posts;
 
-    const mentionedUsersById = await buildMentionMapForPosts(page);
+    const [mentionedUsersById, organizerIds] = await Promise.all([buildMentionMapForPosts(page), communityOrganizerIds(event.id)]);
     await refreshCommunityPostsProfilePictures(page);
 
     return NextResponse.json(
       {
-        posts: page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById)),
+        posts: page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById, organizerIds)),
         nextCursor: hasMore ? page[page.length - 1]?.id || null : null,
       },
       { status: 200 },
@@ -96,6 +98,7 @@ export async function POST(req: NextRequest) {
     const event = await loadCommunityEvent(parsed.data.eventId);
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
+    await assertNotFlooding(actor.id);
     const imageUrls = parsed.data.type === "IMAGE" ? parsed.data.imageUrls : [];
     const linkUrl = parsed.data.type === "LINK" ? parsed.data.linkUrl || null : null;
     const feedbacks = parsed.data.feedbacks.length > 0
@@ -150,7 +153,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        post: serializeCommunityPost(post, actor.id),
+        post: serializeCommunityPost(post, actor.id, undefined, await communityOrganizerIds(event.id)),
         pending: post.status === PostStatus.PENDING,
       },
       { status: 201 },

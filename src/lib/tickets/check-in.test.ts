@@ -13,6 +13,11 @@ describe("getCheckInEligibility", () => {
     expect(eligible({ payments: [{ paymentStatus: "FAILED" }, { paymentStatus: "COMPLETED" }] })).toBe(true);
   });
 
+  it("rejects a confirmed registration whose only payment was refunded", () => {
+    expect(eligible({ payments: [{ paymentStatus: "REFUNDED" }] })).toBe(false);
+    expect(eligible({ payments: [{ paymentStatus: "REFUNDED" }, { paymentStatus: "COMPLETED" }] })).toBe(true);
+  });
+
   it("rejects open payments, cancelled, waitlisted and expired registrations", () => {
     expect(eligible({ payments: [{ paymentStatus: "PENDING" }] })).toBe(false);
     expect(eligible({ status: "CANCELLED" })).toBe(false);

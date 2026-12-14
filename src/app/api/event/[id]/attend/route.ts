@@ -197,6 +197,14 @@ export async function POST(
             }
         }
 
+        // A waitlisted ticket waitlists the whole booking: add-ons or a room alone must never confirm a registration.
+        if (validProducts.some(p => p.type === "TICKET" && waitlistProductIds.includes(p.id))) {
+            await Promise.all(reservedItems.map(id => incrementProductStock(id)));
+            reservedItems.length = 0;
+            waitlistProductIds.push(...confirmedProductIds.splice(0));
+            totalAmount = 0;
+        }
+
         const serializedProducts = event.products.map(product => ({
             id: product.id,
             name: product.name,

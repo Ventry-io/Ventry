@@ -52,6 +52,16 @@ describe("App Router: /api/webhooks/stripe", () => {
     process.env.STRIPE_WEBHOOK_SECRET = originalWebhookSecret;
   });
 
+  it("blocks the ticket when a chargeback is opened", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedConstructEvent.mockReturnValue({ type: "charge.dispute.created", data: { object: { id: "dp_1", payment_intent: "pi_current" } } });
+    expect((await post()).status).toBe(200);
+    expect(mockedUpdatePayment).toHaveBeenCalledWith({
+      where: { stripePaymentIntentId: "pi_current", paymentStatus: "COMPLETED" },
+      data: { paymentStatus: "REFUNDED" },
+    });
+  });
+
   it("returns 400 when the signature or webhook secret is missing", async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET;
 

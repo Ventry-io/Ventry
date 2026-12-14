@@ -42,7 +42,7 @@ async function handleStart(bot: Bot, chat: Chat, from: User, code: string | unde
     return reply(bot, chat.id, "You're connected to Ventry and will receive updates here. Send /stop to pause them.");
   }
 
-  const userId = await consumeLinkToken(code);
+  const userId = await consumeLinkToken(code, bot.key);
   if (!userId) return reply(bot, chat.id, 'This link has expired or was already used. Open your Ventry profile and press "Connect Telegram" again.');
   const owner = await prisma.telegramAccount.findUnique({ where: { telegramId }, select: { userId: true } });
   if (owner && owner.userId !== userId) {

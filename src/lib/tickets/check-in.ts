@@ -24,6 +24,10 @@ export function getCheckInEligibility(input: CheckInEligibilityInput): CheckInEl
 
   switch (input.status) {
     case "CONFIRMED":
+      // Paid and then fully refunded (Stripe charge.refunded): the money went back, so the ticket goes too.
+      if (input.payments.some(payment => payment.paymentStatus === "REFUNDED") && !input.payments.some(payment => payment.paymentStatus === "COMPLETED")) {
+        return no("Payment was refunded");
+      }
       return { eligible: true, reason: null };
     case "APPROVED":
     case "PENDING": {

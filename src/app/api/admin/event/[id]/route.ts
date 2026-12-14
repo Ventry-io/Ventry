@@ -6,6 +6,7 @@ import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { deleteEventMedia } from "@/lib/supabase";
 import { adminUpdateEventSchema } from "@/types/schemas/event/admin";
 import { z } from "zod";
+import { isDeepStrictEqual } from "node:util";
 
 // GET /api/admin/event/[id] - Get full event details for admin
 export async function GET(
@@ -58,7 +59,32 @@ export async function PATCH(
         }
 
         const body = await req.json();
-        const validatedData = adminUpdateEventSchema.parse(body);
+        // zod 4 keeps `.default()` values under `.partial()`: drop every key the client did not send, otherwise a
+        // rename would reset requireApproval/scanOnce/community flags and wipe products, custom fields and schedule.
+        const parsed = adminUpdateEventSchema.parse(body);
+        const validatedData = Object.fromEntries(
+            Object.entries(parsed).filter(([key]) => key in body),
+        ) as typeof parsed;
+
+        // Same split as registration PATCH (rule 16): plain WRITE access may edit texts, not prices, approval or hotel.
+        const current = await prisma.event.findUnique({
+            where: { id },
+            select: { requireApproval: true, stayPolicy: true, products: { select: { id: true, price: true, capacity: true } } },
+        });
+        if (!current) return NextResponse.json({ error: "Event not found" }, { status: 404 });
+        const priceChanged = validatedData.products?.some((p) => {
+            const before = current.products.find((c) => c.id === p.id);
+            return before ? before.price !== p.price || before.capacity !== p.capacity : p.price > 0;
+        });
+        const needed = [
+            priceChanged && "STRIPE_FINANCES",
+            validatedData.requireApproval !== undefined && validatedData.requireApproval !== current.requireApproval && "EVENT_APPROVAL",
+            validatedData.stayPolicy !== undefined && !isDeepStrictEqual(validatedData.stayPolicy, current.stayPolicy) && "HOTEL_MANAGEMENT",
+        ].filter((permission): permission is "STRIPE_FINANCES" | "EVENT_APPROVAL" | "HOTEL_MANAGEMENT" => Boolean(permission));
+        for (const permission of needed) {
+            const scoped = await checkEventAdminAuth(id, req.headers, permission, true);
+            if (!scoped.authorized) return forbiddenResponse(scoped.error);
+        }
 
         const { location, products, ...scalarFields } = validatedData;
 

@@ -171,6 +171,8 @@ export async function getRoomView(userId: string, eventId: number) {
   };
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
 export async function inviteRoommate(userId: string, eventId: number, username: string) {
   return prisma.$transaction(async (tx) => {
     const now = new Date();
@@ -225,6 +227,13 @@ export async function inviteRoommate(userId: string, eventId: number, username: 
     });
     if (!invitee || !isActiveRegistration(invitee)) throw notEligible;
     if (invitee.roomGroupMember?.groupId === groupId) throw new RoomError("This attendee is already in your group.", 409);
+
+    // Every invite mails + messages the invitee; invite/revoke loops must not turn that into a spam channel.
+    const [sentToday, toInviteeToday] = await Promise.all([
+      tx.roomInvitation.count({ where: { inviterRegistrationId: me.id, createdAt: { gt: new Date(now.getTime() - DAY_MS) } } }),
+      tx.roomInvitation.count({ where: { inviterRegistrationId: me.id, inviteeRegistrationId: invitee.id, createdAt: { gt: new Date(now.getTime() - DAY_MS) } } }),
+    ]);
+    if (sentToday >= 10 || toInviteeToday >= 2) throw new RoomError("Too many invitations today. Try again tomorrow.", 429);
 
     const duplicate = await tx.roomInvitation.findFirst({
       where: { groupId, inviteeRegistrationId: invitee.id, status: "PENDING", expiresAt: { gt: now } },

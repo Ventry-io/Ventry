@@ -16,7 +16,9 @@ vi.mock("@/lib/prisma/prisma", () => ({
     communityPost: {
       findMany: vi.fn(),
       create: vi.fn(),
+      count: vi.fn(async () => 0),
     },
+    communityComment: { count: vi.fn(async () => 0) },
   },
 }));
 
@@ -122,6 +124,8 @@ describe("App Router: /api/community/posts", () => {
               id: "user-1",
               name: "Jamie",
               imageUrl: null,
+              // Global isAdmin never earns the badge; only this event's organizers do.
+              isAdmin: false,
             },
             reactions: {
               LIKE: 1,

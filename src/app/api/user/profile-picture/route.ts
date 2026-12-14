@@ -1,3 +1,4 @@
+import { uploadTooLarge } from "@/lib/helpers/body-size";
 import { type NextRequest, NextResponse } from "next/server";
 import { USER_CONFIG } from "@/lib/config";
 import { getUserIdFromRequest } from "@/lib/helpers/user";
@@ -69,6 +70,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
+        if (uploadTooLarge(req.headers, MAX_PROFILE_PICTURE_BYTES)) return profilePictureTooLargeResponse();
         let formData: FormData;
         try {
             formData = await req.formData();

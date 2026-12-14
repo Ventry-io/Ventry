@@ -40,9 +40,18 @@ export async function POST(req: NextRequest) {
         }
         break;
       }
-      case "charge.dispute.created":
-        console.error(`Stripe dispute ${(event.data.object as Stripe.Dispute).id} opened; review the registration.`);
+      case "charge.dispute.created": {
+        // Chargeback: the money is pulled back now, so the ticket stops scanning until an organizer re-confirms it.
+        const dispute = event.data.object as Stripe.Dispute;
+        console.error(`Stripe dispute ${dispute.id} opened; ticket blocked, review the registration.`);
+        if (typeof dispute.payment_intent === "string") {
+          await prisma.payment.updateMany({
+            where: { stripePaymentIntentId: dispute.payment_intent, paymentStatus: "COMPLETED" },
+            data: { paymentStatus: "REFUNDED" },
+          });
+        }
         break;
+      }
       default:
         break;
     }

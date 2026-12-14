@@ -284,7 +284,8 @@ export async function PATCH(
                             }
                         });
                         addedConfirmedIds.push(addedId);
-                    } else if (product.allowWaitlist) {
+                    } else if (product.allowWaitlist && (product.type !== "TICKET" || existingRegistration.status === "WAITLISTED")) {
+                        // An active registration can't swap to a waitlisted ticket: its add-ons/room would keep a valid QR without one.
                         await tx.waitlistEntry.create({
                             data: {
                                 registrationId: existingRegistration.id,
@@ -413,7 +414,7 @@ export async function PATCH(
             const nextStatus =
                 hasCompletedPayment
                     ? existingRegistration.status
-                    : finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0
+                    : (finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0) || finalWaitlistIds.some((id) => productById.get(id)?.type === "TICKET")
                         ? "WAITLISTED"
                         : currentSelectionTotal === 0 && !approvalPending
                             ? "CONFIRMED"

@@ -75,6 +75,7 @@ describe("App Router: /api/admin/event/[id]", () => {
         vi.clearAllMocks();
         mockedCheckEventAdminAuth.mockResolvedValue({ authorized: true });
         vi.mocked(prisma.product.findMany).mockResolvedValue([]);
+        mockedFindUnique.mockResolvedValue({ requireApproval: true, stayPolicy: {}, products: [{ id: "p1", price: 50, capacity: 10 }] });
     });
 
     describe("GET", () => {
@@ -119,6 +120,36 @@ describe("App Router: /api/admin/event/[id]", () => {
     });
 
     describe("PATCH", () => {
+        it("does not write schema defaults for fields the client did not send", async () => {
+            mockedUpdateParse.mockReturnValue({ name: "Renamed", requireApproval: false, scanOnce: true, products: [], customFields: [] });
+            mockedUpdate.mockResolvedValue({ id: 7 });
+            const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { name: "Renamed" }), { params: Promise.resolve({ id: "7" }) });
+            expect(response.status).toBe(200);
+            const data = mockedUpdate.mock.calls[0][0].data;
+            expect(data.name).toBe("Renamed");
+            expect(data).not.toHaveProperty("requireApproval");
+            expect(data).not.toHaveProperty("scanOnce");
+            expect(data).not.toHaveProperty("products");
+        });
+
+        it("403s a member without EVENT_APPROVAL who turns approval off", async () => {
+            mockedUpdateParse.mockReturnValue({ requireApproval: false });
+            mockedCheckEventAdminAuth.mockImplementation(async (_id, _h, permission) =>
+                permission === "EVENT_APPROVAL" ? { authorized: false, error: "Insufficient organization permissions" } : { authorized: true });
+            const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { requireApproval: false }), { params: Promise.resolve({ id: "7" }) });
+            expect(response.status).toBe(403);
+            expect(mockedUpdate).not.toHaveBeenCalled();
+        });
+
+        it("403s a member without STRIPE_FINANCES who changes a price", async () => {
+            mockedUpdateParse.mockReturnValue({ products: [{ id: "p1", price: 0, capacity: 10 }] });
+            mockedCheckEventAdminAuth.mockImplementation(async (_id, _h, permission) =>
+                permission === "STRIPE_FINANCES" ? { authorized: false, error: "Insufficient organization permissions" } : { authorized: true });
+            const response = await adminRoute.PATCH(patchRequest("http://localhost/api/admin/event/7", { products: [{ id: "p1", price: 0, capacity: 10 }] }), { params: Promise.resolve({ id: "7" }) });
+            expect(response.status).toBe(403);
+            expect(mockedUpdate).not.toHaveBeenCalled();
+        });
+
         it("keeps booked products when a submitted layout omits them", async () => {
             mockedUpdateParse.mockReturnValue({ products: [] });
             vi.mocked(prisma.product.findMany).mockResolvedValue([{ id: "booked" }] as never);

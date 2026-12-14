@@ -16,6 +16,12 @@ describe("Turnstile verification", () => {
     vi.stubEnv("TURNSTILE_SECRET_KEY", "");
     expect(await verifyTurnstile()).toBe(true);
   });
+  it("fails closed in production when the keys are missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    expect(await verifyTurnstile(headers)).toBe(false);
+  });
   it("rejects missing or oversized tokens without a network call", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
     expect(await verifyTurnstile()).toBe(false);

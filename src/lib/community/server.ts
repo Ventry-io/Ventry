@@ -48,7 +48,6 @@ export const communityCommentInclude = {
       name: true,
       username: true,
       image: true,
-      isAdmin: true,
       profilePictures: {
         orderBy: [
           { isPrimary: "desc" as const },
@@ -79,7 +78,6 @@ export const communityPostInclude = {
       name: true,
       username: true,
       image: true,
-      isAdmin: true,
       profilePictures: {
         orderBy: [
           { isPrimary: "desc" as const },
@@ -291,6 +289,51 @@ export async function canModerateCommunity(eventId: number) {
   return (await checkEventAdminAuth(eventId, "COMMUNITY", undefined, true)).authorized;
 }
 
+/**
+ * Users who get the "Organizer" badge in this event's community: the event owner, the org owner and crew with
+ * COMMUNITY. Never the global isAdmin flag, which anyone can set on themselves (rule 4).
+ */
+export async function communityOrganizerIds(eventId: number) {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      owner: { select: { userId: true } },
+      organization: {
+        select: {
+          owner: { select: { userId: true } },
+          members: { where: { permissions: { has: "COMMUNITY" } }, select: { admin: { select: { userId: true } } } },
+        },
+      },
+    },
+  });
+  return new Set([
+    event?.owner?.userId,
+    event?.organization?.owner.userId,
+    ...(event?.organization?.members.map((member) => member.admin.userId) ?? []),
+  ].filter((id): id is string => Boolean(id)));
+}
+
+/** DB-count throttle on posts + comments per author: stops in-app notification and moderation-queue floods. */
+export async function assertNotFlooding(authorId: string) {
+  const since = new Date(Date.now() - 10 * 60_000);
+  const [posts, comments] = await Promise.all([
+    prisma.communityPost.count({ where: { authorId, createdAt: { gte: since } } }),
+    prisma.communityComment.count({ where: { authorId, createdAt: { gte: since } } }),
+  ]);
+  if (posts + comments >= 30) throw new CommunityError(429, "You are posting too fast. Try again in a few minutes.");
+}
+
+/** Mentions only reach people taking part in the event (attendees and its organizers), never any user. */
+export function eventParticipantWhere(eventId: number) {
+  return {
+    OR: [
+      { registrations: { some: { eventId, status: { not: "CANCELLED" as const } } } },
+      { adminProfile: { eventsOwned: { some: { id: eventId } } } },
+      { adminProfile: { organizationMemberships: { some: { organization: { events: { some: { id: eventId } } } } } } },
+    ],
+  };
+}
+
 export function assertCommunityOpenForWrites(event: CommunityEventAccess) {
   if (!event.communityOpenAfterEnd && event.endDate.getTime() < Date.now()) {
     throw new CommunityError(403, "Community posting is closed for this event");
@@ -378,6 +421,7 @@ export async function refreshCommunityCommentsProfilePictures(comments: Communit
 export function serializeCommunityComment(
   comment: CommunityCommentWithInclude,
   mentionedUsersById?: Map<string, { id: string; name: string; username: string | null }>,
+  organizerIds?: Set<string>,
 ): CommunityCommentView {
   return {
     id: comment.id,
@@ -393,7 +437,7 @@ export function serializeCommunityComment(
       name: comment.author.name || "Attendee",
       username: comment.author.username,
       imageUrl: comment.author.profilePictures[0]?.signedUrl || comment.author.image || null,
-      isAdmin: comment.author.isAdmin,
+      isAdmin: organizerIds?.has(comment.author.id) ?? false,
     },
     mentionedUsers: comment.mentionedUserIds
       .map(id => mentionedUsersById?.get(id))
@@ -405,6 +449,7 @@ export function serializeCommunityPost(
   post: CommunityPostWithInclude,
   viewerUserId?: string | null,
   mentionedUsersById?: Map<string, { id: string; name: string; username: string | null }>,
+  organizerIds?: Set<string>,
 ) {
   const feedbacks = normalizeCommunityFeedbackEntries(post.feedbackEntries, {
     content: post.content,
@@ -448,12 +493,12 @@ export function serializeCommunityPost(
       name: post.author.name || "Attendee",
       username: post.author.username,
       imageUrl: post.author.profilePictures[0]?.signedUrl || post.author.image || null,
-      isAdmin: post.author.isAdmin,
+      isAdmin: organizerIds?.has(post.author.id) ?? false,
     },
     reactions: reactionCounts,
     viewerReactions,
     commentCount: post._count.comments,
-    comments: post.comments.map(c => serializeCommunityComment(c as CommunityCommentWithInclude, mentionedUsersById)),
+    comments: post.comments.map(c => serializeCommunityComment(c as CommunityCommentWithInclude, mentionedUsersById, organizerIds)),
   };
 }
 

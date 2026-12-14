@@ -6,6 +6,7 @@ import {
   communityPostInclude,
   refreshCommunityPostsProfilePictures,
   serializeCommunityPost,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { prisma } from "@/lib/prisma/prisma";
 
@@ -46,11 +47,11 @@ export async function GET(
   const hasMore = posts.length > limit;
   const page = hasMore ? posts.slice(0, limit) : posts;
 
-  const mentionedUsersById = await buildMentionMapForPosts(page);
+  const [mentionedUsersById, organizerIds] = await Promise.all([buildMentionMapForPosts(page), communityOrganizerIds(eventId)]);
   await refreshCommunityPostsProfilePictures(page);
 
   return NextResponse.json({
-    posts: page.map(p => serializeCommunityPost(p, auth.user?.id, mentionedUsersById)),
+    posts: page.map(p => serializeCommunityPost(p, auth.user?.id, mentionedUsersById, organizerIds)),
     nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
   });
 }

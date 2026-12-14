@@ -10,7 +10,6 @@ import IconButton from "@mui/material/IconButton";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import { kissCut } from "@/lib/ui/kissCut";
 import { BRAND_NAME } from "@/lib/brand";
 import Link from "next/link";
 import { useSession } from "@/lib/auth/client";
@@ -161,10 +160,7 @@ export default function AppHeader() {
         >
             <Toolbar sx={{ justifyContent: "space-between", gap: 2, minHeight: { xs: 60, sm: 64 } }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
-                    <Box component={Link} href="/" sx={{ display: "inline-flex", alignItems: "center", gap: 1.25, color: "inherit", textDecoration: "none", borderRadius: 2 }}>
-                        <Box aria-hidden sx={{ ...kissCut, width: 32, height: 32, borderRadius: "50%", bgcolor: "var(--ink-teal)", color: "background.paper", display: "grid", placeItems: "center", fontFamily: "var(--font-display)", fontWeight: 700, fontSize: "1rem", flexShrink: 0 }}>
-                            {BRAND_NAME[0]}
-                        </Box>
+                    <Box component={Link} href="/" sx={{ display: "inline-flex", alignItems: "center", color: "inherit", textDecoration: "none", borderRadius: 2 }}>
                         <Typography component="span" sx={{ fontFamily: "var(--font-display)", fontWeight: 700, fontSize: "1.375rem", letterSpacing: "-0.01em", userSelect: "none" }}>
                             {BRAND_NAME}
                         </Typography>

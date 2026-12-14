@@ -17,7 +17,8 @@ export async function confirmPaymentFromIntent(intent: Stripe.PaymentIntent): Pr
       where: { id: paymentId },
       select: { id: true, amountCents: true, currency: true, paymentStatus: true, stripePaymentIntentId: true, registrationId: true },
     });
-    if (!payment || payment.stripePaymentIntentId !== intent.id) return "rejected";
+    // NULL id: payment opened before ids were stored; the intent was made for it (metadata) and the amount check below still applies.
+    if (!payment || (payment.stripePaymentIntentId !== null && payment.stripePaymentIntentId !== intent.id)) return "rejected";
     if (payment.paymentStatus === "COMPLETED") return "already_completed";
     if (
       payment.paymentStatus !== "PENDING" ||
@@ -27,8 +28,8 @@ export async function confirmPaymentFromIntent(intent: Stripe.PaymentIntent): Pr
 
     // Conditional update: a concurrent change of amount or status makes this a no-op.
     const updated = await tx.payment.updateMany({
-      where: { id: payment.id, paymentStatus: "PENDING", amountCents: payment.amountCents, stripePaymentIntentId: intent.id },
-      data: { paymentStatus: "COMPLETED" },
+      where: { id: payment.id, paymentStatus: "PENDING", amountCents: payment.amountCents, stripePaymentIntentId: payment.stripePaymentIntentId },
+      data: { paymentStatus: "COMPLETED", stripePaymentIntentId: intent.id },
     });
     if (updated.count !== 1) return "rejected";
 

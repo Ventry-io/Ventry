@@ -179,3 +179,29 @@ test("reconcile removes only previews whose PR is closed", () => {
   const destroyedProjects = result.calls.filter((c) => c.startsWith("ps -aq")).map((c) => c.match(/ventry-pr-\d+/)[0]);
   assert.deepEqual(destroyedProjects.sort(), ["ventry-pr-12", "ventry-pr-7"]);
 });
+
+test("preview cleanup only selects a still-closed dev PR", () => {
+  const trigger = readFileSync(join(repo, ".github/workflows/dev-pr-to-testing.yml"), "utf8");
+  const cleanup = readFileSync(join(repo, ".github/workflows/pr-preview-cleanup.yml"), "utf8");
+  const title = trigger.match(/^run-name: (.+)$/m)[1].replace("${{ github.event.number }}", "207");
+  const script = cleanup.split("run: |\n")[1].split("\n\n")[0];
+  const PATH = mkdtempSync(join(tmpdir(), "cleanup-"));
+  const GITHUB_OUTPUT = join(PATH, "output");
+  writeFileSync(join(PATH, "gh"), '#!/bin/sh\ntest -n "$STATE" && echo "$STATE"\n', { mode: 0o755 });
+  for (const [TITLE, STATE, status, output] of [
+    [title, "closed dev", 0, "pr=207"],
+    [title, "open dev", 0, ""],
+    [title, "closed main", 0, ""],
+    [title, "", 1, ""],
+    [title + " invalid", "closed dev", 1, ""],
+  ]) {
+    writeFileSync(GITHUB_OUTPUT, "");
+    const result = spawnSync("/bin/bash", ["-e"], {
+      input: script,
+      encoding: "utf8",
+      env: { PATH, TITLE, STATE, GITHUB_OUTPUT },
+    });
+    assert.equal(result.status, status, result.stderr);
+    assert.equal(readFileSync(GITHUB_OUTPUT, "utf8").trim(), output);
+  }
+});

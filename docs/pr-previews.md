@@ -43,7 +43,9 @@ A maintainer has to approve each commit before it runs with preview credentials.
    8. restarts the previous image if the new one stays unhealthy.
 
    Data survives updates.
-4. **PR closed** (merged or not): `pr-preview-cleanup.yml` cancels any pending deploy for that PR and runs
+4. **PR closed** (merged or not): `pr-preview-cleanup.yml` runs on `main` after **Move merged dev issues to Testing**
+   completes, even if its board job was skipped or failed. It reads the PR number from the run name and checks
+   via the GitHub API that the PR is still closed and targets `dev`. It then cancels any pending deploy and runs
    `destroy <pr>`, which removes containers, volumes, the network and local images. It then deletes the PR's
    Harbor images and marks its GitHub Deployments inactive.
 5. **Nightly**: the same workflow lists the open `dev` PRs and runs `reconcile <open PRs…>` and the Harbor prune
@@ -235,7 +237,7 @@ docker network connect ventry-previews <caddy-container>   # and add it as an ex
 1. Merge to `dev`. The `dev`/`main` deploys are unchanged. The OAuth proxy stays off until its secret is set.
 2. Do the one-time setup (sections 1–4). Then set the secret on `dev.venuva.dog` and redeploy it. Check that the
    host's own Google and GitHub logins still work.
-3. Release to `main`. `workflow_run` and `pull_request_target` workflows only run from the default branch, so
+3. Release to `main`. `workflow_run` workflows only run from the default branch, so
    neither preview workflow runs before this.
 4. Configure GitHub (section 5) and set `PREVIEW_ENABLED=true`.
 5. Open a test PR, rebased on `dev` so its Dockerfile has the `migrate` target. Approve it, then work through the

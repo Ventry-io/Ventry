@@ -1,7 +1,7 @@
 name: Move merged dev issues to Testing
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
     branches: [dev]
 
@@ -17,12 +17,13 @@ env:
 
 jobs:
   move:
-    if: github.event.pull_request.merged == true && github.event.pull_request.user.login != 'renovate[bot]'
+    if: github.event.pull_request.merged == true && github.event.pull_request.user.login != 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Create board management token
         id: board-token

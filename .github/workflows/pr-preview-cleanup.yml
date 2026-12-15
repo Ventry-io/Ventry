@@ -2,16 +2,11 @@ name: PR Preview Cleanup
 
 # Removes a PR's preview when the PR is closed (merged or not), and once a day removes previews and images of
 # PRs that are no longer open (missed events, interrupted jobs). See docs/pr-previews.md.
-#
-# pull_request_target runs this file from the default branch with access to secrets, so it must never check out
-# or run PR code. It only uses the PR number from the event.
 
 on:
-  pull_request_target:
-    types:
-      - closed
-    branches:
-      - dev
+  workflow_run:
+    workflows: [Move merged dev issues to Testing]
+    types: [completed]
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
@@ -19,9 +14,32 @@ on:
 permissions: {}
 
 jobs:
+  resolve:
+    if: vars.PREVIEW_DEPLOY_HOST != '' && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.closed.outputs.pr }}
+    steps:
+      - name: Verify closed dev PR before cancelling its deployment
+        id: closed
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          # Fork runs can have an empty pull_requests array. Treat the run name as untrusted.
+          [[ "$TITLE" =~ ^Closed\ dev\ PR\ ([1-9][0-9]*)$ ]] || exit 1
+          pr="${BASH_REMATCH[1]}"
+          state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.state, .base.ref] | join(" ")')"
+          if [[ "$state" == "closed dev" ]]; then
+            echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          fi
+
   cleanup:
-    # Runs whenever a preview server is configured, also while new deploys are switched off (PREVIEW_ENABLED).
-    if: vars.PREVIEW_DEPLOY_HOST != ''
+    needs: resolve
+    if: github.event_name != 'workflow_run' || needs.resolve.outputs.pr != ''
     runs-on: ubuntu-latest
     # No reviewers (cleanup must not wait), but "main" as the only deployment branch. Its SSH key can only destroy/reconcile.
     environment:
@@ -29,8 +47,8 @@ jobs:
       deployment: false
     # Same group as deploy-preview: closing a PR cancels a deploy that is still waiting or running for it.
     concurrency:
-      group: ${{ github.event_name == 'pull_request_target' && format('pr-preview-{0}', github.event.pull_request.number) || 'pr-preview-reconcile' }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+      group: ${{ github.event_name == 'workflow_run' && format('pr-preview-{0}', needs.resolve.outputs.pr) || 'pr-preview-reconcile' }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
     permissions:
       contents: read
       deployments: write
@@ -38,7 +56,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      PR: ${{ github.event.pull_request.number }}
+      PR: ${{ needs.resolve.outputs.pr }}
       TARGET: ${{ vars.PREVIEW_DEPLOY_USER }}@${{ vars.PREVIEW_DEPLOY_HOST }}
       REPOSITORY: ${{ vars.PREVIEW_IMAGE_REPOSITORY || 'ventry-preview/app' }}
       HARBOR_REGISTRY: ${{ secrets.HARBOR_REGISTRY }}
@@ -64,7 +82,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
       - name: Remove the closed PR's preview
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'workflow_run'
         run: |
           [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "unexpected PR number" >&2; exit 1; }
           ssh -i ~/.ssh/preview_cleanup -o IdentitiesOnly=yes -o BatchMode=yes "$TARGET" "destroy $PR"
@@ -74,7 +92,7 @@ jobs:
           done
 
       - name: Reconcile previews with open PRs
-        if: github.event_name != 'pull_request_target'
+        if: github.event_name != 'workflow_run'
         run: |
           set -o pipefail
           # Fails the job (and destroys nothing) if the API call fails.

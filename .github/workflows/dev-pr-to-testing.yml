@@ -1,4 +1,6 @@
 name: Move merged dev issues to Testing
+# Preview cleanup reads this number even when the board job is skipped.
+run-name: Closed dev PR ${{ github.event.number }}
 
 on:
   pull_request:

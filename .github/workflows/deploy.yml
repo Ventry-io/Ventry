@@ -53,8 +53,6 @@ jobs:
           VENUVA_DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.VENUVA_DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
           VENUVA_MAIN_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.VENUVA_MAIN_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
           VENUVA_MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.VENUVA_MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
-          VENUVA_DEV_DATABASE_URL: ${{ secrets.VENUVA_DEV_DATABASE_URL }}
-          VENUVA_MAIN_DATABASE_URL: ${{ secrets.VENUVA_MAIN_DATABASE_URL }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             DEPLOY_TARGET="${INPUT_TARGET}"
@@ -96,7 +94,6 @@ jobs:
               echo "stripe_publishable_key=${VENUVA_DEV_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}" >> "$GITHUB_OUTPUT"
               echo "turnstile_site_key=${VENUVA_DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY}" >> "$GITHUB_OUTPUT"
               echo "health_url=https://dev.venuva.dog/api/health" >> "$GITHUB_OUTPUT"
-              echo "database_url=${VENUVA_DEV_DATABASE_URL}" >> "$GITHUB_OUTPUT"
               echo "deploy_path=/docker/venuva" >> "$GITHUB_OUTPUT"
               ;;
             main-venuva)
@@ -108,7 +105,6 @@ jobs:
               echo "stripe_publishable_key=${VENUVA_MAIN_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY}" >> "$GITHUB_OUTPUT"
               echo "turnstile_site_key=${VENUVA_MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY}" >> "$GITHUB_OUTPUT"
               echo "health_url=https://venuva.dog/api/health" >> "$GITHUB_OUTPUT"
-              echo "database_url=${VENUVA_MAIN_DATABASE_URL}" >> "$GITHUB_OUTPUT"
               echo "deploy_path=/docker/venuva" >> "$GITHUB_OUTPUT"
               ;;
             *)
@@ -156,7 +152,18 @@ jobs:
             NEXT_PUBLIC_GIT_TAG=${{ steps.build_metadata.outputs.tag }}
             NEXT_PUBLIC_BUILD_DATE=${{ steps.build_metadata.outputs.build_date }}
 
+      # Venuva's PostgreSQL is not reachable from the runner, so migrations run on the server (see Deploy on server).
+      - name: Build and push migrate image
+        if: matrix.server == 'venuva'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          target: migrate
+          push: true
+          tags: ${{ env.HARBOR_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.target.outputs.image_tag }}-migrate
+
       - name: Run database migrations
+        if: matrix.server == 'foss'
         env:
           DATABASE_URL: ${{ steps.target.outputs.database_url }}
         run: |
@@ -186,11 +193,16 @@ jobs:
         env:
           DEPLOY_HOST: ${{ matrix.server == 'foss' && secrets.DEPLOY_HOST || secrets.VENUVA_DEPLOY_HOST }}
           DEPLOY_USER: ${{ matrix.server == 'foss' && secrets.DEPLOY_USER || secrets.VENUVA_DEPLOY_USER }}
+          # Venuva: pull the migrate image too and apply migrations before the new app starts; a failure keeps the old app running.
+          MIGRATE: ${{ matrix.server == 'venuva' && 'true' || 'false' }}
         run: |
-          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd '${{ steps.target.outputs.deploy_path }}' && \
-             docker compose -f '${{ steps.target.outputs.compose_filename }}' pull && \
-             docker compose -f '${{ steps.target.outputs.compose_filename }}' up -d"
+          compose="docker compose -f '${{ steps.target.outputs.compose_filename }}'"
+          if [[ "${MIGRATE}" == "true" ]]; then
+            remote="${compose} --profile tools pull && ${compose} run --rm migrate && ${compose} up -d"
+          else
+            remote="${compose} pull && ${compose} up -d"
+          fi
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "cd '${{ steps.target.outputs.deploy_path }}' && ${remote}"
 
       - name: Verify deployment
         run: |

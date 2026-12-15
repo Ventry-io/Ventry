@@ -1,7 +1,7 @@
 name: Link dev PR to branch issue
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
     branches: [dev]
 
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   link:
-    if: github.event.pull_request.user.login != 'renovate[bot]'
+    if: github.event.pull_request.user.login != 'renovate[bot]' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7

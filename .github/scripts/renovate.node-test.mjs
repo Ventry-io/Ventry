@@ -34,20 +34,25 @@ test("PR creation retains the release-age gate and manual merges", () => {
 
 for (const workflow of ["dev-pr-issue-link", "dev-pr-to-testing"]) {
   const source = readFileSync(new URL(`../workflows/${workflow}.yml`, import.meta.url), "utf8");
+  assert.match(source, /^  pull_request:$/m);
   const condition = source.match(/^    if: (.+)$/m)?.[1];
   assert.ok(condition, `${workflow}: expected a job condition before any privileged steps`);
 
-  for (const [author, merged, expected] of [
+  for (const [author, merged, expected, fork = false] of [
     ["renovate[bot]", false, false],
     ["renovate[bot]", true, false],
     ["developer", true, true],
     ["developer", false, workflow === "dev-pr-issue-link"],
     ["other[bot]", true, true],
+    ["developer", true, false, true],
   ]) {
-    test(`${workflow}: author=${author}, merged=${merged}`, () => {
+    test(`${workflow}: author=${author}, merged=${merged}, fork=${fork}`, () => {
+      const repository = "Ventry-io/Ventry";
+      const head = { repo: { full_name: fork ? "developer/Ventry" : repository } };
       const github = {
+        repository,
         actor: "maintainer-rerunning-the-workflow",
-        event: { pull_request: { user: { login: author }, merged } },
+        event: { pull_request: { user: { login: author }, head, merged } },
       };
       assert.equal(runInNewContext(condition, { github }), expected);
     });

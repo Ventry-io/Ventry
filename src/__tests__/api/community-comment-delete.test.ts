@@ -14,6 +14,11 @@ import { prisma } from "@/lib/prisma/prisma";
 
 const getSessionMock = vi.fn();
 vi.mock("@/lib/auth/session", () => ({ getSession: () => getSessionMock() }));
+const canModerate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/community/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/community/server")>()),
+  canModerateCommunity: canModerate,
+}));
 
 type P = {
   communityComment: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
@@ -100,10 +105,22 @@ describe("DELETE /api/community/comments/[commentId]", () => {
     expect(res.status).toBe(403);
   });
 
-  it("allows platform admin to delete any comment", async () => {
+  it("refuses an organizer of another event: isAdmin is self-service, not a global grant (#182)", async () => {
     getSessionMock.mockReturnValue({ user: { id: OTHER_ID } });
     p.communityComment.findUnique.mockResolvedValue(mockComment);
     p.user.findUnique.mockResolvedValue({ id: OTHER_ID, isAdmin: true, adminProfile: { id: "admin-profile-id" } });
+    canModerate.mockResolvedValue(false);
+
+    const res = await DELETE(makeReq(), PARAMS);
+    expect(res.status).toBe(403);
+    expect(p.communityComment.update).not.toHaveBeenCalled();
+  });
+
+  it("allows event crew with COMMUNITY write access", async () => {
+    getSessionMock.mockReturnValue({ user: { id: OTHER_ID } });
+    p.communityComment.findUnique.mockResolvedValue(mockComment);
+    p.user.findUnique.mockResolvedValue({ id: OTHER_ID, isAdmin: true, adminProfile: { id: "admin-profile-id" } });
+    canModerate.mockResolvedValue(true);
 
     const res = await DELETE(makeReq(), PARAMS);
     expect(res.status).toBe(200);

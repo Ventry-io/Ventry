@@ -3,7 +3,7 @@ import { auth } from "@/app/api/auth/auth";
 import { prisma } from "@/lib/prisma/prisma";
 import { headers } from "next/headers";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
-import type { AdminOrgPermission } from "@/generated/prisma";
+import type { AdminOrgPermission, Prisma } from "@/generated/prisma";
 
 export type AdminAuthResult = {
   authorized: boolean;
@@ -17,6 +17,7 @@ export type EventAdminAuthResult = AdminAuthResult & {
   isEventOwner?: boolean;
   /** org membership that grants access, if applicable */
   orgId?: string;
+  canWrite?: boolean;
 };
 
 const adminWithOrgsSelect = {
@@ -31,6 +32,8 @@ const adminWithOrgsSelect = {
         select: {
           organizationId: true,
           permissions: true,
+          accessLevel: true,
+          organization: { select: { ownerId: true } },
         },
       },
     },
@@ -81,6 +84,7 @@ export async function checkEventAdminAuth(
   eventId: number,
   requiredPermission?: AdminOrgPermission,
   requestHeaders?: Headers,
+  requireWrite = false,
 ): Promise<EventAdminAuthResult> {
   try {
     const session = await auth.api.getSession({
@@ -118,6 +122,7 @@ export async function checkEventAdminAuth(
         user: { id: user.id, email: user.email },
         adminId: admin.id,
         isEventOwner: true,
+        canWrite: true,
       };
     }
 
@@ -127,7 +132,10 @@ export async function checkEventAdminAuth(
         m => m.organizationId === event.organizationId
       );
       if (membership) {
-        if (requiredPermission && !membership.permissions.includes(requiredPermission)) {
+        const isOrgOwner = membership.organization?.ownerId === admin.id;
+        const canWrite = isOrgOwner || membership.accessLevel === "WRITE";
+        if (requireWrite && !canWrite) return { authorized: false, error: "Read-only organization access" };
+        if (!isOrgOwner && requiredPermission && !membership.permissions.includes(requiredPermission)) {
           return { authorized: false, error: "Insufficient organization permissions" };
         }
         return {
@@ -136,6 +144,7 @@ export async function checkEventAdminAuth(
           adminId: admin.id,
           isEventOwner: false,
           orgId: event.organizationId,
+          canWrite,
         };
       }
     }
@@ -151,25 +160,34 @@ export async function checkEventAdminAuth(
 /**
  * Returns a Prisma `where` filter that matches events accessible to the given admin.
  *
- * orgScope:
- *   undefined / "all" — personal + all org events (default)
+ * orgScope: comma-separated list of scopes, or undefined.
+ *   undefined / "all" (or "all" mixed with anything) — personal + all org events (default)
  *   "personal"        — only directly owned events
- *   <orgId>           — only events for that org (if admin is a member)
+ *   <orgId>[,<orgId>...] — only events for those orgs (ones the admin is a member of)
+ *   "personal,<orgId>"   — directly owned events plus those orgs' events
  */
 export async function adminEventFilter(adminId: string, orgScope?: string) {
-  if (orgScope === "personal") {
-    return { ownerId: adminId };
-  }
+  const scopes = orgScope ? orgScope.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const filtered = scopes.length > 0 && !scopes.includes("all");
 
-  if (orgScope && orgScope !== "all") {
-    const membership = await prisma.adminOrganizationMembership.findFirst({
-      where: { adminId, organizationId: orgScope },
-      select: { organizationId: true },
-    });
-    if (membership) {
-      return { organizationId: orgScope };
+  if (filtered) {
+    const wantsPersonal = scopes.includes("personal");
+    const requestedOrgIds = scopes.filter((s) => s !== "personal" && s !== "all");
+    let validOrgIds: string[] = [];
+    if (requestedOrgIds.length > 0) {
+      const memberships = await prisma.adminOrganizationMembership.findMany({
+        where: { adminId, organizationId: { in: requestedOrgIds } },
+        select: { organizationId: true },
+      });
+      validOrgIds = memberships.map((m) => m.organizationId);
     }
-    // Invalid org or not a member — fall through to "all"
+    const parts = [
+      ...(wantsPersonal ? [{ ownerId: adminId }] : []),
+      ...(validOrgIds.length > 0 ? [{ organizationId: { in: validOrgIds } }] : []),
+    ];
+    if (parts.length === 1) return parts[0];
+    if (parts.length > 1) return { OR: parts };
+    // Nothing requested was valid — fall through to "all"
   }
 
   const memberships = await prisma.adminOrganizationMembership.findMany({
@@ -182,6 +200,52 @@ export async function adminEventFilter(adminId: string, orgScope?: string) {
       { ownerId: adminId },
       ...(orgIds.length > 0 ? [{ organizationId: { in: orgIds } }] : []),
     ],
+  };
+}
+
+/** Events the admin may see for one org permission: own events plus orgs they own or hold `permission` in. */
+export async function getAdminFinanceAccess(adminId: string, orgScope?: string, permission: AdminOrgPermission = "STRIPE_FINANCES"): Promise<{
+  eventFilter: Prisma.EventWhereInput | null;
+  hasRestrictedOrganizations: boolean;
+}> {
+  const scopes = orgScope ? orgScope.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const filtered = scopes.length > 0 && !scopes.includes("all");
+  const wantsPersonal = scopes.includes("personal");
+  const requestedOrgIds = scopes.filter((s) => s !== "personal" && s !== "all");
+
+  if (filtered && wantsPersonal && requestedOrgIds.length === 0) {
+    return { eventFilter: { ownerId: adminId }, hasRestrictedOrganizations: false };
+  }
+
+  const memberships = await prisma.adminOrganizationMembership.findMany({
+    where: { adminId },
+    select: { organizationId: true, permissions: true, organization: { select: { ownerId: true } } },
+  });
+  const allowed = memberships.filter(m =>
+    m.organization.ownerId === adminId || m.permissions.includes(permission)
+  );
+
+  if (filtered) {
+    const allowedIds = allowed.filter(m => requestedOrgIds.includes(m.organizationId)).map(m => m.organizationId);
+    const parts = [
+      ...(wantsPersonal ? [{ ownerId: adminId }] : []),
+      ...(allowedIds.length === 1 ? [{ organizationId: allowedIds[0] }] : []),
+      ...(allowedIds.length > 1 ? [{ organizationId: { in: allowedIds } }] : []),
+    ];
+    return {
+      eventFilter: parts.length === 0 ? null : parts.length === 1 ? parts[0] : { OR: parts },
+      hasRestrictedOrganizations: false,
+    };
+  }
+
+  return {
+    eventFilter: {
+      OR: [
+        { ownerId: adminId },
+        ...(allowed.length ? [{ organizationId: { in: allowed.map(m => m.organizationId) } }] : []),
+      ],
+    },
+    hasRestrictedOrganizations: allowed.length < memberships.length,
   };
 }
 

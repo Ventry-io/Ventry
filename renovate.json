@@ -173,6 +173,8 @@
       "description": "Group GitHub Actions updates",
       "groupName": "GitHub Actions",
       "matchManagers": ["github-actions"],
+      "pinDigests": true,
+      "minimumReleaseAge": "3 days",
       "schedule": ["* * * * 1"],
       "prPriority": -3,
       "addLabels": ["infrastructure"]

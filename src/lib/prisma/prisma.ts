@@ -8,9 +8,9 @@ const globalForPrisma = globalThis as {
 };
 
 const databaseUrl = process.env.DATABASE_URL;
-const shouldReuseClient = globalForPrisma.prisma && globalForPrisma.prismaDatabaseUrl === databaseUrl;
+const reusableClient = globalForPrisma.prismaDatabaseUrl === databaseUrl ? globalForPrisma.prisma : undefined;
 
-export const prisma = shouldReuseClient ? globalForPrisma.prisma! : createPrismaClient();
+export const prisma = reusableClient ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

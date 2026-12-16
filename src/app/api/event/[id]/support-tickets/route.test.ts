@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+vi.mock("@/lib/notification-preferences", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notification-preferences")>()),
+  allowsEventEmail: vi.fn(async () => true),
+  eventChannels: vi.fn(async () => ["IN_APP"]),
+}));
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
     registration: {
@@ -9,9 +14,13 @@ vi.mock("@/lib/prisma/prisma", () => ({
     supportTicket: {
       findMany: vi.fn(),
       create: vi.fn(),
+      count: vi.fn(),
     },
     user: {
       findMany: vi.fn(),
+    },
+    event: {
+      findUnique: vi.fn(),
     },
   },
 }));
@@ -59,6 +68,7 @@ describe("App Router: /api/event/[id]/support-tickets", () => {
     vi.clearAllMocks();
     mockedRenderHtml.mockResolvedValue("<html />");
     mockedSendMail.mockResolvedValue(undefined);
+    (prisma.supportTicket.count as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(0);
     mockedFindAdmins.mockResolvedValue([]);
   });
 
@@ -220,7 +230,7 @@ describe("App Router: /api/event/[id]/support-tickets", () => {
       );
     });
 
-    it("falls back to platform admins when an event owner email is unavailable", async () => {
+    it("falls back to the organization owner, never to every organizer (#194)", async () => {
       mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
       mockedFindRegistration.mockResolvedValue({
         id: "reg-1",
@@ -244,10 +254,9 @@ describe("App Router: /api/event/[id]/support-tickets", () => {
         createdAt: new Date("2026-04-02T08:00:00.000Z"),
         updatedAt: new Date("2026-04-02T09:00:00.000Z"),
       });
-      mockedFindAdmins.mockResolvedValue([
-        { email: "admin-a@example.com" },
-        { email: "admin-b@example.com" },
-      ]);
+      (prisma.event.findUnique as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+        organization: { owner: { user: { email: "org-owner@example.com" } } },
+      });
 
       const response = await supportTicketRoute.POST(
         postRequest("http://localhost/api/event/7/support-tickets", {
@@ -258,21 +267,23 @@ describe("App Router: /api/event/[id]/support-tickets", () => {
       );
 
       expect(response.status).toBe(201);
-      expect(mockedFindAdmins).toHaveBeenCalledWith({
-        where: { isAdmin: true },
-        select: { email: true },
-      });
-      expect(mockedSendMail).toHaveBeenCalledTimes(3);
-      expect(mockedSendMail).toHaveBeenCalledWith(
-        "admin-a@example.com",
-        "New Support Ticket: Furavia",
-        "<html />",
+      expect(mockedFindAdmins).not.toHaveBeenCalled();
+      expect(mockedSendMail).toHaveBeenCalledTimes(2);
+      expect(mockedSendMail).toHaveBeenCalledWith("org-owner@example.com", "New Support Ticket: Furavia", "<html />");
+    });
+
+    it("throttles ticket creation per user", async () => {
+      mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+      mockedFindRegistration.mockResolvedValue({ id: "reg-1", user: { name: "J", email: "j@example.com" }, event: { id: 7, name: "F", owner: null } });
+      (prisma.supportTicket.count as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(5);
+
+      const response = await supportTicketRoute.POST(
+        postRequest("http://localhost/api/event/7/support-tickets", { subject: "Payment question", description: "Can I update the card I used for this registration?" }),
+        { params: Promise.resolve({ id: "7" }) },
       );
-      expect(mockedSendMail).toHaveBeenCalledWith(
-        "admin-b@example.com",
-        "New Support Ticket: Furavia",
-        "<html />",
-      );
+
+      expect(response.status).toBe(429);
+      expect(mockedCreateTicket).not.toHaveBeenCalled();
     });
   });
 });

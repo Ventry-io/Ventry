@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Read PR context
         id: pr-context
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const pullRequest = context.payload.pull_request
@@ -38,7 +38,7 @@ jobs:
             core.setOutput("head_ref", pullRequest.head.ref);
             core.setOutput("body", pullRequest.body || "");
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.pr-context.outputs.should_run == 'true'
         with:
           fetch-depth: 0
@@ -60,7 +60,7 @@ jobs:
       - name: Read release controls
         if: steps.pr-context.outputs.should_run == 'true'
         id: release-controls
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           CALCULATED_VERSION: ${{ steps.calculated-release.outputs.version }}
         with:
@@ -159,7 +159,7 @@ jobs:
 
       - name: Update PR description
         if: steps.pr-context.outputs.should_run == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const { readFileSync } = require("node:fs");

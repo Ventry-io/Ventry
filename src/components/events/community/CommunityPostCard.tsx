@@ -15,7 +15,6 @@ import {
   Typography,
 } from "@mui/material";
 import { Celebration, CheckCircle, Delete, Favorite, Lightbulb, Link as LinkIcon, PushPin, PushPinOutlined, ThumbDown, ThumbUp } from "@mui/icons-material";
-import { alpha } from "@mui/material/styles";
 import Image from "next/image";
 import NextLink from "next/link";
 import { useEffect, type ReactNode } from "react";
@@ -123,11 +122,11 @@ export default function CommunityPostCard({
         "&:target": {
           bgcolor: "action.hover",
           borderColor: "primary.main",
-          boxShadow: theme => `0 0 0 3px ${alpha(theme.palette.primary.main, 0.16)}`,
+          boxShadow: "0 0 0 3px rgba(var(--mui-palette-primary-mainChannel) / 0.16)",
         },
         [`&:has([id^="post-${post.id}-comment-"]:target)`]: {
           borderColor: "primary.main",
-          boxShadow: theme => `0 0 0 3px ${alpha(theme.palette.primary.main, 0.12)}`,
+          boxShadow: "0 0 0 3px rgba(var(--mui-palette-primary-mainChannel) / 0.12)",
         },
       }}
     >
@@ -271,7 +270,7 @@ export default function CommunityPostCard({
                   aspectRatio: "4 / 3",
                   overflow: "hidden",
                   borderRadius: 2,
-                  bgcolor: "grey.100",
+                  bgcolor: "var(--liner)",
                 }}
               >
                 <Image src={url} alt="" fill sizes="(min-width: 900px) 420px, 100vw" style={{ objectFit: "cover" }} />

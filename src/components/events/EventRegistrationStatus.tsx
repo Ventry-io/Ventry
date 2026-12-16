@@ -25,20 +25,23 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Elements } from "@stripe/react-stripe-js";
-import { stripePromise } from "@/lib/stripeClient";
+import { stripePromise, useStripeAppearance } from "@/lib/stripeClient";
 import PaymentForm from "./registration/PaymentForm";
 import QRCode from "react-qr-code";
 import { formatTicketQrPayload } from "@/lib/tickets/qr";
+import { centsToEuros } from "@/lib/money";
 
 interface EventRegistrationStatusProps {
   registration: {
     id: string;
     status: string;
     ticketId: number;
+    /** Set by the server only when the ticket is valid for check-in. */
+    qrToken: string | null;
     expiresAt?: string | Date | null;
     payments: Array<{
       id: string;
-      amount: number;
+      amountCents: number;
       paymentStatus: string;
       paymentProvider: string;
     }>;
@@ -50,6 +53,7 @@ interface EventRegistrationStatusProps {
 }
 
 export default function EventRegistrationStatus({ registration, event }: EventRegistrationStatusProps) {
+  const stripeAppearance = useStripeAppearance();
   const [loading, setLoading] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -57,8 +61,6 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
   const latestPayment = registration.payments[0];
   const hasCompletedPayment = registration.payments.some((payment) => payment.paymentStatus === 'COMPLETED');
   const isExpired = registration.expiresAt && new Date(registration.expiresAt) < new Date() && registration.status === 'PENDING';
-  const hasBlockingPayment = registration.payments.some((payment) => payment.paymentStatus === 'PENDING' || payment.paymentStatus === 'FAILED');
-  const canShowQr = registration.status !== 'CANCELLED' && registration.status !== 'WAITLISTED' && !hasBlockingPayment && !isExpired;
 
   const handleStartPayment = async () => {
     if (!latestPayment || isExpired) return;
@@ -180,10 +182,10 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
           <Chip label={`#${registration.ticketId}`} size="small" variant="outlined" />
         </Box>
 
-        {canShowQr && (
+        {registration.qrToken && (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 2, bgcolor: 'background.paper' }}>
             <QRCode
-              value={formatTicketQrPayload({ eventId: event.id, ticketId: registration.ticketId })}
+              value={formatTicketQrPayload({ eventId: event.id, ticketId: registration.ticketId, token: registration.qrToken })}
               size={180}
             />
           </Box>
@@ -208,7 +210,7 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
             onClick={() => void handleStartPayment()}
             disabled={loading}
           >
-            Pay Now ({latestPayment.amount}€)
+            Pay Now ({centsToEuros(latestPayment.amountCents)}€)
           </Button>
         )}
 
@@ -265,7 +267,7 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
         <DialogTitle>Complete Your Payment</DialogTitle>
         <DialogContent dividers>
           {clientSecret && (
-            <Elements stripe={stripePromise} options={{ clientSecret }}>
+            <Elements stripe={stripePromise} options={{ clientSecret, appearance: stripeAppearance }}>
               <PaymentForm onSuccess={handlePaymentSuccess} />
             </Elements>
           )}

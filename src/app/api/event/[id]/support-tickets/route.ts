@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
+import { allowsEventEmail } from "@/lib/notification-preferences";
 import SupportTicketCreatedMail from "@/components/emails/SupportTicketCreatedMail";
 import SupportTicketStatusMail from "@/components/emails/SupportTicketStatusMail";
 import type { Prisma } from "@/generated/prisma";
@@ -148,6 +149,14 @@ export async function POST(
       );
     }
 
+    // ponytail: DB-count throttle, no shared limiter. Upgrade to Redis if ticket volume grows.
+    const recentTickets = await prisma.supportTicket.count({
+      where: { userId: session.user.id, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+    });
+    if (recentTickets >= 5) {
+      return NextResponse.json({ error: "Too many support tickets. Please wait before opening another." }, { status: 429 });
+    }
+
     const createdTicket = await prisma.supportTicket.create({
       data: {
         eventId,
@@ -168,13 +177,13 @@ export async function POST(
       if (registration.event.owner?.user.email) {
         recipientSet.add(registration.event.owner.user.email);
       } else {
-        const admins = await prisma.user.findMany({
-          where: { isAdmin: true },
-          select: { email: true },
+        // Never broadcast to every organizer on the platform (#194): only the event's organization owner.
+        const event = await prisma.event.findUnique({
+          where: { id: eventId },
+          select: { organization: { select: { owner: { select: { user: { select: { email: true } } } } } } },
         });
-        for (const admin of admins) {
-          recipientSet.add(admin.email);
-        }
+        const orgOwnerEmail = event?.organization?.owner?.user.email;
+        if (orgOwnerEmail) recipientSet.add(orgOwnerEmail);
       }
 
       if (recipientSet.size > 0) {
@@ -198,8 +207,8 @@ export async function POST(
       console.error("Failed to send support ticket notification to admins:", mailError);
     }
 
-    // Send receipt to attendee.
-    try {
+    // Send receipt to attendee, unless they disabled email or muted the event.
+    if (await allowsEventEmail(session.user.id, eventId)) try {
       const userEmailHtml = await renderComponentToHTML(SupportTicketStatusMail, {
         userName: registration.user.name || "Attendee",
         eventName: registration.event.name,

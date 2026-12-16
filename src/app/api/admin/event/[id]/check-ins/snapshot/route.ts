@@ -4,6 +4,7 @@ import { forbiddenResponse } from "@/lib/auth/admin";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { getCheckInEligibility, resolveCheckInProducts, resolveTicketTier } from "@/lib/tickets/check-in";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
+import { ticketQrToken } from "@/lib/tickets/qr-token";
 
 export async function GET(
   req: NextRequest,
@@ -26,6 +27,7 @@ export async function GET(
         id: true,
         name: true,
         scanOnce: true,
+        requireApproval: true,
         updatedAt: true,
         products: {
           select: {
@@ -43,6 +45,7 @@ export async function GET(
             expiresAt: true,
             checkedInAt: true,
             checkInCount: true,
+            stayFeeCents: true,
             user: {
               select: {
                 name: true,
@@ -51,6 +54,7 @@ export async function GET(
             },
             registrationItems: {
               select: {
+                priceAtBookingCents: true,
                 product: {
                   select: {
                     id: true,
@@ -81,8 +85,11 @@ export async function GET(
         status: registration.status,
         expiresAt: registration.expiresAt,
         checkedInAt: registration.checkedInAt,
+        stayFeeCents: registration.stayFeeCents,
         payments: registration.payments,
+        registrationItems: registration.registrationItems,
         scanOnce: event.scanOnce,
+        requireApproval: event.requireApproval,
       });
       const resolvedProducts = resolveCheckInProducts(registration.registrationItems, registration.preferences, event.products);
       const ticketProduct = resolveTicketTier(registration.registrationItems, registration.preferences, event.products);
@@ -104,6 +111,8 @@ export async function GET(
           name: product.name,
           type: product.type,
         })),
+        // Lets the offline scanner reject forged QR codes; this route is admin-only.
+        qrToken: ticketQrToken(event.id, registration.ticketId),
         eligible: eligibility.eligible,
         eligibilityReason: eligibility.reason,
       };

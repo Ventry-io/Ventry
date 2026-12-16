@@ -44,6 +44,7 @@ export async function DELETE(
         authorId: true,
         event: {
           select: {
+            id: true,
             ownerId: true,
           },
         },
@@ -54,7 +55,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Community post not found" }, { status: 404 });
     }
 
-    assertCanDeletePost(actor, post);
+    await assertCanDeletePost(actor, post);
     await softDeletePost({ postId: post.id, actor });
 
     return NextResponse.json({ deleted: true }, { status: 200 });

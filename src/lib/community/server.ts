@@ -1,7 +1,9 @@
 import type { Prisma } from "@/generated/prisma";
 import { CommunityFeedbackType, CommunityPostType, ModerationAction, PostStatus } from "@/generated/prisma";
 import { prisma } from "@/lib/prisma/prisma";
+import { checkEventAdminAuth } from "@/lib/auth/admin";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
+import { freshCommunityImageUrls } from "@/lib/supabase";
 import type { CommunityCommentView } from "@/components/events/community/types";
 
 export const COMMUNITY_REACTIONS = ["LIKE", "LOVE", "CELEBRATE", "HELPFUL"] as const;
@@ -47,7 +49,6 @@ export const communityCommentInclude = {
       name: true,
       username: true,
       image: true,
-      isAdmin: true,
       profilePictures: {
         orderBy: [
           { isPrimary: "desc" as const },
@@ -78,7 +79,6 @@ export const communityPostInclude = {
       name: true,
       username: true,
       image: true,
-      isAdmin: true,
       profilePictures: {
         orderBy: [
           { isPrimary: "desc" as const },
@@ -253,7 +253,8 @@ export async function loadCommunityActor(userId: string): Promise<CommunityActor
 
 export async function loadCommunityEvent(eventId: number): Promise<CommunityEventAccess | null> {
   return prisma.event.findUnique({
-    where: { id: eventId },
+    // Drafts/cancelled events have no public community (posts would leak before publishing).
+    where: { id: eventId, status: "PUBLISHED" },
     select: {
       id: true,
       ownerId: true,
@@ -281,8 +282,57 @@ export function isEventOwner(actor: CommunityActor | null, event: Pick<Community
   return Boolean(actor?.adminId && event.ownerId === actor.adminId);
 }
 
-export function canBypassAttendeeOnly(actor: CommunityActor | null, event: Pick<CommunityEventAccess, "ownerId">) {
-  return Boolean(actor?.isAdmin || isEventOwner(actor, event));
+/**
+ * Event owner or org crew with COMMUNITY write access for THIS event. Never the global isAdmin flag:
+ * it only means "organizer" and anyone can set it on themselves (#182).
+ */
+export async function canModerateCommunity(eventId: number) {
+  return (await checkEventAdminAuth(eventId, "COMMUNITY", undefined, true)).authorized;
+}
+
+/**
+ * Users who get the "Organizer" badge in this event's community: the event owner, the org owner and crew with
+ * COMMUNITY. Never the global isAdmin flag, which anyone can set on themselves (rule 4).
+ */
+export async function communityOrganizerIds(eventId: number) {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      owner: { select: { userId: true } },
+      organization: {
+        select: {
+          owner: { select: { userId: true } },
+          members: { where: { permissions: { has: "COMMUNITY" } }, select: { admin: { select: { userId: true } } } },
+        },
+      },
+    },
+  });
+  return new Set([
+    event?.owner?.userId,
+    event?.organization?.owner.userId,
+    ...(event?.organization?.members.map((member) => member.admin.userId) ?? []),
+  ].filter((id): id is string => Boolean(id)));
+}
+
+/** DB-count throttle on posts + comments per author: stops in-app notification and moderation-queue floods. */
+export async function assertNotFlooding(authorId: string) {
+  const since = new Date(Date.now() - 10 * 60_000);
+  const [posts, comments] = await Promise.all([
+    prisma.communityPost.count({ where: { authorId, createdAt: { gte: since } } }),
+    prisma.communityComment.count({ where: { authorId, createdAt: { gte: since } } }),
+  ]);
+  if (posts + comments >= 30) throw new CommunityError(429, "You are posting too fast. Try again in a few minutes.");
+}
+
+/** Mentions only reach people taking part in the event (attendees and its organizers), never any user. */
+export function eventParticipantWhere(eventId: number) {
+  return {
+    OR: [
+      { registrations: { some: { eventId, status: { not: "CANCELLED" as const } } } },
+      { adminProfile: { eventsOwned: { some: { id: eventId } } } },
+      { adminProfile: { organizationMemberships: { some: { organization: { events: { some: { id: eventId } } } } } } },
+    ],
+  };
 }
 
 export function assertCommunityOpenForWrites(event: CommunityEventAccess) {
@@ -294,7 +344,7 @@ export function assertCommunityOpenForWrites(event: CommunityEventAccess) {
 export async function assertCanWriteInCommunity(actor: CommunityActor, event: CommunityEventAccess) {
   assertCommunityOpenForWrites(event);
 
-  if (!event.communityAttendeesOnly || canBypassAttendeeOnly(actor, event)) {
+  if (!event.communityAttendeesOnly || isEventOwner(actor, event) || await canModerateCommunity(event.id)) {
     return;
   }
 
@@ -312,11 +362,11 @@ export async function assertCanWriteInCommunity(actor: CommunityActor, event: Co
   }
 }
 
-export function assertCanDeletePost(
+export async function assertCanDeletePost(
   actor: CommunityActor,
-  post: { authorId: string; event: Pick<CommunityEventAccess, "ownerId"> },
+  post: { authorId: string; event: Pick<CommunityEventAccess, "id" | "ownerId"> },
 ) {
-  if (post.authorId === actor.id || actor.isAdmin || isEventOwner(actor, post.event)) {
+  if (post.authorId === actor.id || isEventOwner(actor, post.event) || await canModerateCommunity(post.event.id)) {
     return;
   }
 
@@ -369,9 +419,25 @@ export async function refreshCommunityCommentsProfilePictures(comments: Communit
   await refreshCommunityAuthorsProfilePictures(comments.map(comment => comment.author));
 }
 
+type ImageView = { imageUrls: string[]; comments?: ImageView[] };
+
+/** Swaps the stored image URLs of serialized posts and comments for short-lived ones (#179). */
+export async function withFreshImageUrls<View extends ImageView>(views: View[]): Promise<View[]> {
+  const stored = views.flatMap(view => [...view.imageUrls, ...(view.comments ?? []).flatMap(comment => comment.imageUrls)]);
+  const fresh = stored.length > 0 ? await freshCommunityImageUrls(stored) : new Map<string, string>();
+  if (fresh.size === 0) return views;
+  const swap = <V extends ImageView>(view: V): V => ({
+    ...view,
+    imageUrls: view.imageUrls.map(url => fresh.get(url) ?? url),
+    ...(view.comments && { comments: view.comments.map(swap) }),
+  });
+  return views.map(swap);
+}
+
 export function serializeCommunityComment(
   comment: CommunityCommentWithInclude,
   mentionedUsersById?: Map<string, { id: string; name: string; username: string | null }>,
+  organizerIds?: Set<string>,
 ): CommunityCommentView {
   return {
     id: comment.id,
@@ -387,7 +453,7 @@ export function serializeCommunityComment(
       name: comment.author.name || "Attendee",
       username: comment.author.username,
       imageUrl: comment.author.profilePictures[0]?.signedUrl || comment.author.image || null,
-      isAdmin: comment.author.isAdmin,
+      isAdmin: organizerIds?.has(comment.author.id) ?? false,
     },
     mentionedUsers: comment.mentionedUserIds
       .map(id => mentionedUsersById?.get(id))
@@ -399,6 +465,7 @@ export function serializeCommunityPost(
   post: CommunityPostWithInclude,
   viewerUserId?: string | null,
   mentionedUsersById?: Map<string, { id: string; name: string; username: string | null }>,
+  organizerIds?: Set<string>,
 ) {
   const feedbacks = normalizeCommunityFeedbackEntries(post.feedbackEntries, {
     content: post.content,
@@ -442,12 +509,12 @@ export function serializeCommunityPost(
       name: post.author.name || "Attendee",
       username: post.author.username,
       imageUrl: post.author.profilePictures[0]?.signedUrl || post.author.image || null,
-      isAdmin: post.author.isAdmin,
+      isAdmin: organizerIds?.has(post.author.id) ?? false,
     },
     reactions: reactionCounts,
     viewerReactions,
     commentCount: post._count.comments,
-    comments: post.comments.map(c => serializeCommunityComment(c as CommunityCommentWithInclude, mentionedUsersById)),
+    comments: post.comments.map(c => serializeCommunityComment(c as CommunityCommentWithInclude, mentionedUsersById, organizerIds)),
   };
 }
 

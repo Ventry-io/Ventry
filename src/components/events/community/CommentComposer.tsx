@@ -83,7 +83,7 @@ function renderHighlightedContent(text: string) {
 export default function CommentComposer({ postId, eventId, disabled, prefillRequest, onCommentCreated }: CommentComposerProps) {
   const [content, setContent] = useState("");
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
-  const textFieldRef = useRef<HTMLDivElement>(null);
+  const [textFieldEl, setTextFieldEl] = useState<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
 
   // Keeps the highlight overlay's scroll position in sync with the real
@@ -103,7 +103,6 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
   // Mount-once: the textarea fires a native "scroll" event any time its
   // scrollTop changes for any reason (including the browser auto-scrolling
   // it as typed content grows past maxRows), so no need to re-run per keystroke.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Mention autocomplete
@@ -119,18 +118,20 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
   // submit-time can swap the visible text for the real token.
   const mentionSpansRef = useRef<MentionTarget[]>([]);
 
+  const [appliedPrefillSeq, setAppliedPrefillSeq] = useState<number | null>(null);
+  if (prefillRequest && prefillRequest.seq !== appliedPrefillSeq) {
+    setAppliedPrefillSeq(prefillRequest.seq);
+    setContent(c => prefillRequest.value + c);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per prefill request, keyed by seq
   useEffect(() => {
-    if (prefillRequest) {
-      setContent(c => prefillRequest.value + c);
-      if (prefillRequest.mention) {
-        mentionSpansRef.current.push(prefillRequest.mention);
-      }
-    }
+    if (prefillRequest?.mention) mentionSpansRef.current.push(prefillRequest.mention);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillRequest?.seq]);
 
   useEffect(() => {
-    if (mentionQuery === null) { setSuggestions([]); return; }
+    if (mentionQuery === null) return;
     const t = setTimeout(async () => {
       try {
         const res = await fetch(`/api/community/events/${eventId}/mention-suggestions?q=${encodeURIComponent(mentionQuery)}`);
@@ -154,6 +155,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
       setMentionStart(cursorPos - match[0].length);
     } else {
       setMentionQuery(null);
+      setSuggestions([]);
     }
   };
 
@@ -291,7 +293,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
             mb: 1,
             borderRadius: 1,
             overflow: "hidden",
-            bgcolor: "grey.100",
+            bgcolor: "var(--liner)",
           }}
         >
           <Box
@@ -313,7 +315,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
       ) : null}
 
       <Stack direction="row" spacing={1} alignItems="center">
-        <Box ref={textFieldRef} sx={{ flex: 1, minWidth: 0, position: "relative" }}>
+        <Box ref={setTextFieldEl} sx={{ flex: 1, minWidth: 0, position: "relative" }}>
           <Box
             ref={overlayRef}
             aria-hidden
@@ -444,7 +446,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
 
       <Popper
         open={suggestionsOpen}
-        anchorEl={textFieldRef.current}
+        anchorEl={textFieldEl}
         placement="top-start"
         style={{ zIndex: 1400 }}
       >

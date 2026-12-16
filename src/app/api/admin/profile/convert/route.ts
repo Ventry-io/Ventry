@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   if (!auth.authorized || !auth.adminId) {
     return NextResponse.json({ error: auth.error }, { status: 403 });
   }
+  const { adminId } = auth;
 
   const admin = await prisma.admin.findUnique({
     where: { id: auth.adminId },
@@ -58,14 +59,14 @@ export async function POST(req: NextRequest) {
         name: body.organization.name,
         slug: body.organization.slug,
         description: body.organization.description,
-        ownerId: auth.adminId!,
+        ownerId: adminId,
         members: {
-          create: { adminId: auth.adminId!, permissions: [] },
+          create: { adminId: adminId, permissions: [] },
         },
       },
     });
     await tx.admin.update({
-      where: { id: auth.adminId! },
+      where: { id: adminId },
       data: { type: "ORGANIZATION" },
     });
     return org;

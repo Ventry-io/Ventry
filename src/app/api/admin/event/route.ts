@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma/prisma";
 import type { Prisma } from "@/generated/prisma";
 import { checkAdminAuth, adminEventFilter, forbiddenResponse } from "@/lib/auth/admin";
+import { eurosToCents } from "@/lib/money";
 import { adminCreateEventSchema } from "@/types/schemas/event/admin";
 import { z } from "zod";
 
@@ -44,9 +45,11 @@ function toPersistedProducts(products: CreateEventData["products"]) {
         id: product.id,
         name: product.name,
         description: product.description,
-        price: product.price,
+        priceCents: eurosToCents(product.price),
         type: product.type as "TICKET" | "ACCOMMODATION" | "ADDON",
         capacity: product.capacity,
+        minOccupants: product.minOccupants,
+        maxOccupants: product.maxOccupants,
     }));
 }
 
@@ -75,6 +78,11 @@ function buildCreateEventArgs(
                 create: toPersistedProducts(validatedData.products)
             },
             requireApproval: validatedData.requireApproval,
+            publishAt: validatedData.publishAt,
+            registrationOpensAt: validatedData.registrationOpensAt,
+            maxRegistrations: validatedData.maxRegistrations,
+            requiresHotel: validatedData.requiresHotel,
+            paymentDeadline: validatedData.paymentDeadline,
             scanOnce: validatedData.scanOnce,
             communityEnabled: validatedData.communityEnabled ?? false,
             communityOpenAfterEnd: validatedData.communityOpenAfterEnd ?? true,

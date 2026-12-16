@@ -4,13 +4,11 @@ import type { NextRequest } from "next/server";
 
 const middleware = async (req: NextRequest) => {
     const { pathname } = req.nextUrl;
-    console.log(pathname);
     if(!pathname.startsWith("/api/admin") && !pathname.startsWith("/admin")) return NextResponse.next();
 
     if(pathname.startsWith("/admin")) {
 
         const { adminId } = await checkAdminAuth(req.headers);
-        console.log("Admin auth result:", adminId);
         if(!adminId) {
             // Rewrite to the unauthorized page while keeping the URL unchanged in the browser
             return NextResponse.rewrite(new URL("/unauthorized", req.url));
@@ -26,14 +24,12 @@ const middleware = async (req: NextRequest) => {
                         req.cookies.get("__Secure-better-auth.session_token")?.value;
     
     if (!sessionToken) {
-        // Security: Rate limiting headers for failed auth attempts
+        // No X-RateLimit-* headers: no limiter runs here, fake ones misreport protection (#191).
         const response = NextResponse.json({ 
             error: "Unauthorized - Please log in",
             code: "MISSING_SESSION" 
         }, { status: 401 });
         
-        response.headers.set("X-RateLimit-Limit", "100");
-        response.headers.set("X-RateLimit-Remaining", "99");
         return response;
     }
 

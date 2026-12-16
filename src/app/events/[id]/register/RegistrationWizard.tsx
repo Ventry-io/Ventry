@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from 'react';
-import { findHotelByRoomProductId, resolveAccommodationHotels, resolveStayFee } from '@/lib/events/accommodation';
+import { centsToEuros } from '@/lib/money';
+import { findHotelByRoomProductId, resolveAccommodationHotels, resolveStayFeeCents } from '@/lib/events/accommodation';
 import {
   Box,
   Stepper,
@@ -69,7 +70,7 @@ interface RegistrationWizardProps {
     }>;
     payments: Array<{
       id: string;
-      amount: number;
+      amountCents: number;
       paymentStatus: string;
     }>;
   };
@@ -324,31 +325,31 @@ export default function RegistrationWizard({
     if (isExtrasOnlyMode) {
       return event.products
         .filter(product => newlySelectedAddonIds.includes(product.id))
-        .reduce((sum, addon) => sum + addon.price, 0);
+        .reduce((sum, addon) => sum + addon.priceCents, 0);
     }
 
-    let total = selectedProduct?.price || 0;
+    let total = selectedProduct?.priceCents || 0;
     const addons = event.products.filter(product => selectedAddonIds.includes(product.id));
     addons.forEach(addon => {
-      total += addon.price;
+      total += addon.priceCents;
     });
 
     if (needsHotel && selectedRoom) {
-      total += selectedRoom.price;
+      total += selectedRoom.priceCents;
     }
 
     if (earlyArrival && selectedHotel) {
-      total += resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0);
+      total += resolveStayFeeCents(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.priceCents || 0);
     }
 
     if (lateDeparture && selectedHotel) {
-      total += resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0);
+      total += resolveStayFeeCents(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.priceCents || 0);
     }
 
     return total;
   };
 
-  const totalAmount = calculateTotal();
+  const totalCents = calculateTotal();
   const totalLabel = isExtrasOnlyMode ? 'Amount Due Now' : 'Total Amount';
 
   const formatDate = (dateValue: string | Date | undefined) => {
@@ -435,7 +436,7 @@ export default function RegistrationWizard({
                           control={<Radio disabled={!canEditCoreSelection} />}
                           label={
                             <Box>
-                              <Typography variant="h6">{product.name} - {product.price}€</Typography>
+                              <Typography variant="h6">{product.name} - {centsToEuros(product.priceCents)}€</Typography>
                               {product.description && (
                                 <Typography variant="body2" color="text.secondary">{product.description}</Typography>
                               )}
@@ -499,7 +500,7 @@ export default function RegistrationWizard({
                             label={
                               <Box ml={1}>
                                 <Typography variant="h6">
-                                  {product.name} - {product.price}€
+                                  {product.name} - {centsToEuros(product.priceCents)}€
                                   {isLockedAddon ? ' (already added)' : ''}
                                 </Typography>
                                 {product.description && (
@@ -575,7 +576,7 @@ export default function RegistrationWizard({
                                       key={room.id}
                                       value={room.id}
                                       control={<Radio disabled={!canEditStaySelection} />}
-                                      label={`${room.name} (${room.price}€)${room.description ? ` - ${room.description}` : ''}`}
+                                      label={`${room.name} (${centsToEuros(room.priceCents)}€)${room.description ? ` - ${room.description}` : ''}`}
                                     />
                                   ))}
                                 </Stack>
@@ -605,7 +606,7 @@ export default function RegistrationWizard({
                             label={
                               <Typography>
                                 Request Early Arrival (from {formatDate(selectedHotel.stayPolicy.earlyArrival.from as unknown as string)})
-                                {` - +${resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0)}€`}
+                                {` - +${centsToEuros(resolveStayFeeCents(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.priceCents || 0))}€`}
                               </Typography>
                             }
                           />
@@ -622,7 +623,7 @@ export default function RegistrationWizard({
                             label={
                               <Typography>
                                 Request Late Departure (until {formatDate(selectedHotel.stayPolicy.lateDeparture.until as unknown as string)})
-                                {` - +${resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0)}€`}
+                                {` - +${centsToEuros(resolveStayFeeCents(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.priceCents || 0))}€`}
                               </Typography>
                             }
                           />
@@ -758,7 +759,7 @@ export default function RegistrationWizard({
                     <Divider />
                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                       <Typography variant="h5">{totalLabel}:</Typography>
-                      <Typography variant="h5" fontWeight="bold" color="primary">{totalAmount}€</Typography>
+                      <Typography variant="h5" fontWeight="bold" color="primary">{centsToEuros(totalCents)}€</Typography>
                     </Box>
                   </Stack>
                 </Box>
@@ -767,7 +768,7 @@ export default function RegistrationWizard({
                     ? 'Only newly added extras will create an additional payment.'
                     : !canProceedToPayment
                       ? 'Registration will be submitted for approval. Payment will unlock after an admin approves it.'
-                      : 'Payment will be handled at the convention or via bank transfer instructions sent to your email.'}
+                      : 'Payment will be handled at the event or via bank transfer instructions sent to your email.'}
                 </Alert>
               </Box>
             )}
@@ -797,7 +798,7 @@ export default function RegistrationWizard({
               >
                 {loading
                   ? 'Processing...'
-                  : totalAmount > 0
+                  : totalCents > 0
                     ? canProceedToPayment
                       ? 'Proceed to Payment'
                       : 'Submit for Approval'
@@ -831,7 +832,7 @@ export default function RegistrationWizard({
                 {selectedProduct ? selectedProduct.name : 'Badge Selection'}
               </Typography>
               <Typography variant="body1" fontWeight="bold">
-                {isExtrasOnlyMode ? 'Already paid' : selectedProduct ? `${selectedProduct.price}€` : '-'}
+                {isExtrasOnlyMode ? 'Already paid' : selectedProduct ? `${centsToEuros(selectedProduct.priceCents)}€` : '-'}
               </Typography>
             </Box>
 
@@ -841,7 +842,7 @@ export default function RegistrationWizard({
                 <Box key={addon.id} sx={{ display: 'flex', justifyContent: 'space-between' }}>
                   <Typography variant="body2" color="text.secondary">{addon.name}</Typography>
                   <Typography variant="body2" fontWeight="medium">
-                    {lockedAddonIds.includes(addon.id) ? 'Already added' : `+${addon.price}€`}
+                    {lockedAddonIds.includes(addon.id) ? 'Already added' : `+${centsToEuros(addon.priceCents)}€`}
                   </Typography>
                 </Box>
               ))}
@@ -849,15 +850,15 @@ export default function RegistrationWizard({
             {needsHotel && (
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">
-                  {selectedAccommodationId && Math.max(0, event.products.find(product => product.id === selectedAccommodationId)?.price || 0) > 0
+                  {selectedAccommodationId && Math.max(0, event.products.find(product => product.id === selectedAccommodationId)?.priceCents || 0) > 0
                     ? `${selectedHotel?.name}: ${event.products.find(product => product.id === selectedAccommodationId)?.name}`
                     : 'Hotel Stay'}
                 </Typography>
                 <Typography variant="body2" fontWeight="medium">
                   {isExtrasOnlyMode
                     ? 'Locked'
-                    : selectedAccommodationId && Math.max(0, event.products.find(product => product.id === selectedAccommodationId)?.price || 0) > 0
-                      ? `+${event.products.find(product => product.id === selectedAccommodationId)?.price}€`
+                    : selectedAccommodationId && Math.max(0, event.products.find(product => product.id === selectedAccommodationId)?.priceCents || 0) > 0
+                      ? `+${centsToEuros(event.products.find(product => product.id === selectedAccommodationId)?.priceCents ?? 0)}€`
                       : 'Included'}
                 </Typography>
               </Box>
@@ -867,7 +868,7 @@ export default function RegistrationWizard({
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Early Arrival Fee</Typography>
                 <Typography variant="body2" fontWeight="medium">
-                  +{resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0)}€
+                  +{centsToEuros(resolveStayFeeCents(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.priceCents || 0))}€
                 </Typography>
               </Box>
             )}
@@ -876,7 +877,7 @@ export default function RegistrationWizard({
               <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                 <Typography variant="body2" color="text.secondary">Late Departure Fee</Typography>
                 <Typography variant="body2" fontWeight="medium">
-                  +{resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0)}€
+                  +{centsToEuros(resolveStayFeeCents(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.priceCents || 0))}€
                 </Typography>
               </Box>
             )}
@@ -888,7 +889,7 @@ export default function RegistrationWizard({
               <Typography variant="h6" fontWeight="bold">
                 {isExtrasOnlyMode ? 'Due Now' : 'Total'}
               </Typography>
-              <Typography variant="h4" color="primary.main" fontWeight="bold">{totalAmount}€</Typography>
+              <Typography variant="h4" color="primary.main" fontWeight="bold">{centsToEuros(totalCents)}€</Typography>
             </Box>
           </Box>
         </Paper>

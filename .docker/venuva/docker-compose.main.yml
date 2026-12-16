@@ -14,9 +14,24 @@ services:
       redis:
         condition: service_healthy
     networks:
+      venuva-internal:
+      db:
       caddy-public:
         aliases:
           - venuva
+
+  # One-off, run by the deploy before `up`: `docker compose run --rm migrate` (prisma migrate deploy).
+  migrate:
+    image: harbor.m-loeffler.de/ventry/app:main-venuva-migrate
+    profiles: [tools]
+    restart: "no"
+    env_file:
+      - .prod.env
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks:
+      - db
 
   redis:
     image: redis:7-alpine
@@ -30,11 +45,22 @@ services:
       retries: 5
     volumes:
       - venuva-redis-main-data:/data
+    networks:
+      - venuva-internal
 
 volumes:
   venuva-redis-main-data:
 
 networks:
+  # Created by the postgres stack (.docker/postgres). Reaches only the venuva_main database.
+  db:
+    external: true
+    name: venuva-db-main
+
   caddy-public:
     external: true
     name: caddy-public
+
+  venuva-internal:
+    driver: bridge
+    internal: true

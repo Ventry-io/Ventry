@@ -1,3 +1,4 @@
+import { uploadTooLarge } from "@/lib/helpers/body-size";
 import { type NextRequest, NextResponse } from "next/server";
 import { USER_CONFIG } from "@/lib/config";
 import { getUserIdFromRequest } from "@/lib/helpers/user";
@@ -25,11 +26,14 @@ function profilePictureTooLargeResponse() {
 // GET: Retrieve a user's profile pictures
 export async function GET(req: NextRequest) {
     try {
-        const url = new URL(req.url);
-        const userId = url.searchParams.get("userId");
-
+        // Own pictures only; the listing hands out signed storage URLs (#179).
+        const userId = await getUserIdFromRequest(req.headers);
         if (!userId) {
-            return NextResponse.json({ error: "Missing userId parameter" }, { status: 400 });
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        const requestedUserId = new URL(req.url).searchParams.get("userId");
+        if (requestedUserId && requestedUserId !== userId) {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
         const user = await prisma.user.findUnique({
@@ -66,6 +70,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
+        if (uploadTooLarge(req.headers, MAX_PROFILE_PICTURE_BYTES)) return profilePictureTooLargeResponse();
         let formData: FormData;
         try {
             formData = await req.formData();

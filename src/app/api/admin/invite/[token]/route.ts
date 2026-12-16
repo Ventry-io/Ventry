@@ -21,6 +21,10 @@ export async function GET(
       organizationId: true,
       invitedEmail: true,
       permissions: true,
+      accessLevel: true,
+      role: true,
+      department: { select: { name: true } },
+      event: { select: { name: true } },
       status: true,
       expiresAt: true,
       organization: { select: { name: true, slug: true } },
@@ -28,7 +32,8 @@ export async function GET(
     },
   });
 
-  if (!invitation) {
+  // Only the invited address may look at it: the token alone must not reveal org, permissions or the invitee.
+  if (!invitation || invitation.invitedEmail.toLowerCase() !== auth.user?.email?.toLowerCase()) {
     return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
   }
 
@@ -36,11 +41,8 @@ export async function GET(
     return NextResponse.json({ error: "Invitation is no longer pending", status: invitation.status }, { status: 410 });
   }
 
+  // GET never mutates (rule 9): expiry is derived on read.
   if (invitation.expiresAt < new Date()) {
-    await prisma.adminInvitation.update({
-      where: { id: invitation.id },
-      data: { status: AdminInvitationStatus.EXPIRED },
-    });
     return NextResponse.json({ error: "Invitation has expired" }, { status: 410 });
   }
 
@@ -52,6 +54,10 @@ export async function GET(
       invitedEmail: invitation.invitedEmail,
       inviterName: invitation.invitedByAdmin.user.name,
       permissions: invitation.permissions,
+      accessLevel: invitation.accessLevel,
+      role: invitation.role,
+      department: invitation.department?.name || null,
+      event: invitation.event?.name || null,
       expiresAt: invitation.expiresAt.toISOString(),
     },
   });

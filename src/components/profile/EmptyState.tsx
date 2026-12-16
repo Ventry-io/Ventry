@@ -11,7 +11,7 @@ interface EmptyStateProps {
 
 export default function EmptyState({ userName }: EmptyStateProps) {
   return (
-    <Paper elevation={1} sx={{ p: 4, textAlign: 'center', bgcolor: 'grey.50' }}>
+    <Paper elevation={1} sx={{ p: 4, textAlign: 'center', bgcolor: 'var(--liner)' }}>
       <Typography variant="h6" color="text.secondary" gutterBottom>
         Profile Information Coming Soon
       </Typography>

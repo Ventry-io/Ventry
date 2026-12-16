@@ -46,8 +46,6 @@ describe("App Router: /api/user/registrations", () => {
 
   it("forbids non-admin users from reading another user's registrations", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
-    prismaMock.user.findUnique.mockResolvedValue({ isAdmin: false });
-
     const response = await registrationsRoute.GET(
       getRequest("http://localhost/api/user/registrations?userId=user-2"),
     );
@@ -87,21 +85,32 @@ describe("App Router: /api/user/registrations", () => {
     });
   });
 
-  it("lets admins read another user's registrations", async () => {
-    mockedGetSession.mockResolvedValue({ user: { id: "admin-1" } });
+  it("never lets an organizer (isAdmin) read another user's registrations (#182)", async () => {
+    mockedGetSession.mockResolvedValue({ user: { id: "admin-1", isAdmin: true } });
     prismaMock.user.findUnique.mockResolvedValue({ isAdmin: true });
-    prismaMock.registration.findMany.mockResolvedValue([]);
 
     const response = await registrationsRoute.GET(
       getRequest("http://localhost/api/user/registrations?userId=user-2"),
     );
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ registrations: [] });
-    expect(prismaMock.registration.findMany).toHaveBeenCalledWith({
-      where: { userId: "user-2" },
-      include: expect.any(Object),
-      orderBy: { createdAt: "desc" },
-    });
+    expect(response.status).toBe(403);
+    expect(prismaMock.registration.findMany).not.toHaveBeenCalled();
+  });
+
+  it("issues a QR token only for tickets the scanner would accept (#181)", async () => {
+    vi.stubEnv("BETTER_AUTH_SECRET", "test-secret");
+    mockedGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    const event = { id: 7, name: "Event", startDate: new Date(), requireApproval: true, location: null };
+    prismaMock.registration.findMany.mockResolvedValue([
+      { id: "paid", ticketId: 1, status: "CONFIRMED", expiresAt: null, checkedInAt: null, event, payments: [{ paymentStatus: "COMPLETED" }] },
+      { id: "unapproved", ticketId: 2, status: "PENDING", expiresAt: null, checkedInAt: null, event, payments: [] },
+      { id: "unpaid", ticketId: 3, status: "APPROVED", expiresAt: null, checkedInAt: null, event, payments: [{ paymentStatus: "PENDING" }] },
+    ]);
+
+    const { registrations } = await (await registrationsRoute.GET(getRequest("http://localhost/api/user/registrations"))).json();
+
+    expect(registrations.map((r: { qrToken: string | null }) => Boolean(r.qrToken))).toEqual([true, false, false]);
+    expect(registrations[0].event).not.toHaveProperty("requireApproval");
+    vi.unstubAllEnvs();
   });
 });

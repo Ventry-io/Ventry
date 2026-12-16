@@ -6,6 +6,7 @@ import { forbiddenResponse } from "@/lib/auth/admin";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { getCheckInEligibility, resolveTicketTier } from "@/lib/tickets/check-in";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
+import { isValidTicketQrToken } from "@/lib/tickets/qr-token";
 
 const MAX_BATCH_BYTES = 100 * 1024;
 
@@ -13,6 +14,8 @@ const checkInOperationSchema = z.object({
   clientOperationId: z.string().min(8).max(120),
   ticketId: z.coerce.number().int().positive(),
   scannedAt: z.string().optional(),
+  // Present for camera scans (signed QR, #189). Absent only for manual entry, where staff checks the attendee name.
+  qrToken: z.string().max(64).optional(),
 }).strict();
 
 const checkInBatchSchema = z.object({
@@ -40,7 +43,7 @@ export async function POST(
       return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     }
 
-    const authResult = await checkEventAdminAuth(eventId, req.headers);
+    const authResult = await checkEventAdminAuth(eventId, req.headers, undefined, true);
     if (!authResult.authorized) {
       return forbiddenResponse(authResult.error);
     }
@@ -60,6 +63,7 @@ export async function POST(
       select: {
         id: true,
         scanOnce: true,
+        requireApproval: true,
       },
     });
 
@@ -71,7 +75,7 @@ export async function POST(
       const output = [];
 
       for (const operation of parsedBody.data.operations) {
-        output.push(await processOperation(tx, event.id, event.scanOnce, authResult.adminId || null, operation));
+        output.push(await processOperation(tx, event.id, { scanOnce: event.scanOnce, requireApproval: event.requireApproval }, authResult.adminId || null, operation));
       }
 
       return output;
@@ -89,6 +93,10 @@ export async function POST(
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
 
+    if (error instanceof Error && error.message === "clientOperationId already used") {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json({ error: "Check-in is busy right now. Please retry." }, { status: 409 });
     }
@@ -101,13 +109,14 @@ export async function POST(
 async function processOperation(
   tx: Prisma.TransactionClient,
   eventId: number,
-  scanOnce: boolean,
+  { scanOnce, requireApproval }: { scanOnce: boolean; requireApproval: boolean },
   adminId: string | null,
   operation: CheckInOperation,
 ) {
   const existingLog = await tx.registrationCheckInLog.findUnique({
     where: { clientOperationId: operation.clientOperationId },
     select: {
+      eventId: true,
       result: true,
       ticketId: true,
       serverProcessedAt: true,
@@ -115,6 +124,10 @@ async function processOperation(
     },
   });
 
+  // Operation ids are global; replaying another event's id must not reveal that event's log.
+  if (existingLog && existingLog.eventId !== eventId) {
+    throw new Error("clientOperationId already used");
+  }
   if (existingLog) {
     return {
       clientOperationId: operation.clientOperationId,
@@ -156,6 +169,7 @@ async function processOperation(
       },
       registrationItems: {
         select: {
+          priceAtBookingCents: true,
           product: {
             select: {
               id: true,
@@ -193,13 +207,18 @@ async function processOperation(
     };
   }
 
-  const eligibility = getCheckInEligibility({
-    status: registration.status,
-    expiresAt: registration.expiresAt,
-    checkedInAt: registration.checkedInAt,
-    payments: registration.payments,
-    scanOnce,
-  });
+  const eligibility = operation.qrToken !== undefined && !isValidTicketQrToken(eventId, operation.ticketId, operation.qrToken)
+    ? { eligible: false, reason: "Invalid ticket QR code" }
+    : getCheckInEligibility({
+      status: registration.status,
+      expiresAt: registration.expiresAt,
+      checkedInAt: registration.checkedInAt,
+      stayFeeCents: registration.stayFeeCents,
+      payments: registration.payments,
+      registrationItems: registration.registrationItems,
+      scanOnce,
+      requireApproval,
+    });
 
   const clientScannedAt = parseClientDate(operation.scannedAt);
   const ticketProduct = resolveTicketTier(registration.registrationItems, registration.preferences, registration.event.products);

@@ -163,7 +163,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "Basic",
                             description: "Basic ticket",
-                            price: 100,
+                            priceCents: 10000,
                             type: "TICKET",
                             capacity: 50
                         }),
@@ -171,7 +171,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "T-Shirt",
                             description: "Merch addon",
-                            price: 25,
+                            priceCents: 2500,
                             type: "ADDON",
                             capacity: 100
                         }),
@@ -179,7 +179,7 @@ describe("App Router: /api/admin/event", () => {
                             id: expect.any(String),
                             name: "Standard Room",
                             description: "Hotel room",
-                            price: 199,
+                            priceCents: 19900,
                             type: "ACCOMMODATION",
                             capacity: 20
                         })
@@ -190,6 +190,28 @@ describe("App Router: /api/admin/event", () => {
         expect(products.map((product: { id: string }) => product.id)).not.toEqual(["ticket-basic", "shirt", "room-standard"]);
         expect(createArgs.data.stayPolicy.hotels[0].roomTypeProductIds).toEqual([products[2].id]);
         expect(mockedTransaction).not.toHaveBeenCalled();
+    });
+
+    it("creates a ticket-only event without accommodation using real validation", async () => {
+        const { adminCreateEventSchema: realSchema } = await vi.importActual<typeof import("@/types/schemas/event/admin")>("@/types/schemas/event/admin");
+        const input = eventInput({ stayPolicy: undefined });
+        input.products = input.products.filter(product => product.type === "TICKET");
+        mockedCreateParse.mockImplementationOnce(body => realSchema.parse(body));
+        mockedCreate.mockResolvedValue({ id: 9, name: input.name });
+
+        const response = await adminRoute.POST(postRequest("http://localhost/api/admin/event", input));
+
+        expect(response.status).toBe(201);
+        const { data } = mockedCreate.mock.calls[0][0];
+        expect(data.ownerId).toBe("admin-1");
+        expect(data.stayPolicy).toEqual({
+            version: 2,
+            mainLocationIsAccommodation: false,
+            allowOverflowHotels: false,
+            samePolicyAcrossHotels: false,
+            hotels: [],
+        });
+        expect(data.products.create).toEqual([expect.objectContaining({ type: "TICKET", priceCents: 10000 })]);
     });
 
     it("repairs a drifted Event id sequence and retries event creation once", async () => {

@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { rethrowIfExpectedPrerenderInterruption } from "@/lib/next/prerender";
 import { stripe } from "@/lib/stripe";
-import { prisma } from "@/lib/prisma/prisma";
+import { confirmPaymentFromIntent } from "@/lib/payments/confirm";
 
 export async function GET(req: NextRequest) {
   try {
@@ -25,32 +25,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // Sync DB if Stripe says it succeeded but we haven't updated yet
-    if (paymentIntent.status === 'succeeded') {
-      const paymentId = paymentIntent.metadata.paymentId;
-      const registrationId = paymentIntent.metadata.registrationId;
-
-      if (paymentId && registrationId) {
-        const currentPayment = await prisma.payment.findUnique({
-          where: { id: paymentId },
-          select: { paymentStatus: true }
-        });
-
-        if (currentPayment && currentPayment.paymentStatus === 'PENDING') {
-          console.log(`Proactively syncing success for payment ${paymentId}`);
-          await prisma.$transaction([
-            prisma.payment.update({
-              where: { id: paymentId },
-              data: { paymentStatus: "COMPLETED" },
-            }),
-            prisma.registration.update({
-              where: { id: registrationId },
-              data: { status: "CONFIRMED" },
-            }),
-          ]);
-        }
-      }
-    }
+    // Webhook may lag; the same checks apply here (#180).
+    if (paymentIntent.status === "succeeded") await confirmPaymentFromIntent(paymentIntent);
 
     return NextResponse.json({ paymentIntent });
 

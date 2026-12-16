@@ -320,6 +320,7 @@ async function EventDetailPageContent({
           {/* Phones: the booking card comes first so the next action is not buried below the attendee list. */}
           <Grid size={{ xs: 12, md: 4 }} order={{ xs: -1, md: 0 }}>
             <Stack spacing={3} sx={{ position: { md: 'sticky' }, top: 100 }}>
+              <Button variant="outlined" href={`/events/${event.id}/applications`}>Applications</Button>
               {/* biome-ignore lint/correctness/useUniqueElementIds: fixed anchor target for notification links */}
               <Paper id="registration" sx={{ p: 3, scrollMarginTop: 96 }}>
                 <Typography variant="overline" component="h2" color="text.secondary">Registration</Typography>

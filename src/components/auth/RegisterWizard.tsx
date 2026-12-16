@@ -31,7 +31,6 @@ import {
   GitHub,
   Telegram,
 } from "@mui/icons-material";
-import { alpha } from "@mui/material/styles";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
@@ -127,12 +126,12 @@ function SelectionCard({
         borderWidth: selected ? 2 : 1,
         borderColor: selected ? "primary.main" : "divider",
         bgcolor: selected
-          ? (t) => alpha(t.palette.primary.main, 0.05)
+          ? "rgba(var(--mui-palette-primary-mainChannel) / 0.05)"
           : "background.paper",
         transition: "all 0.15s ease",
         "&:hover": {
           borderColor: "primary.light",
-          bgcolor: (t) => alpha(t.palette.primary.main, 0.03),
+          bgcolor: "rgba(var(--mui-palette-primary-mainChannel) / 0.03)",
         },
         "&:focus-within": {
           outline: "2px solid",

@@ -59,20 +59,15 @@ function AdminOrgFilterSelectInner() {
           labelId={labelId}
           label="Organization"
           multiple
-          displayEmpty
           value={selected}
           onChange={handleChange}
-          renderValue={(sel) =>
-            sel.length === 0 ? (
-              "No filter"
-            ) : (
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
-                {sel.map((id) => (
-                  <Chip key={id} label={labelFor(id)} size="small" />
-                ))}
-              </Box>
-            )
-          }
+          renderValue={(sel) => (
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
+              {sel.map((id) => (
+                <Chip key={id} label={labelFor(id)} size="small" />
+              ))}
+            </Box>
+          )}
         >
           {options.map((org) => (
             <MenuItem key={org.id} value={org.id}>

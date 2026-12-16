@@ -293,7 +293,7 @@ export default function CommentComposer({ postId, eventId, disabled, prefillRequ
             mb: 1,
             borderRadius: 1,
             overflow: "hidden",
-            bgcolor: "grey.100",
+            bgcolor: "var(--liner)",
           }}
         >
           <Box

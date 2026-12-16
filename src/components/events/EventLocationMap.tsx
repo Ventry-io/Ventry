@@ -178,7 +178,7 @@ export default function EventLocationMap({ location }: EventLocationMapProps) {
           overflow: "hidden",
           borderRadius: 3,
           minHeight: 280,
-          bgcolor: "grey.100",
+          bgcolor: "var(--liner)",
         }}
       >
         {loading ? (

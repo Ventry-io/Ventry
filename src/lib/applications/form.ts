@@ -4,11 +4,12 @@ import { CustomFieldSchema } from "@/types/schemas/event/base";
 
 export const fieldTypes = ["text", "textarea", "number", "boolean", "select", "multi", "email", "url", "file"] as const;
 const label = z.string().trim().min(1).max(160);
+export const fieldId = z
+  .string()
+  .regex(/^[a-zA-Z0-9-]{1,64}$/)
+  .refine((id) => !(id in Object.prototype));
 const field = CustomFieldSchema.extend({
-  id: z
-    .string()
-    .regex(/^[a-zA-Z0-9-]{1,64}$/)
-    .refine((id) => !(id in Object.prototype)),
+  id: fieldId,
   label,
   type: z.enum(fieldTypes),
   section: label.optional(),
@@ -109,8 +110,9 @@ export const configSchema = z
     withdraw: z.boolean(),
     permission: z.preprocess(
       // Older forms store a single permission.
-      (value) => typeof value === "string" ? [value] : value,
-      z.array(z.enum(AdminOrgPermission))
+      (value) => (typeof value === "string" ? [value] : value),
+      z
+        .array(z.enum(AdminOrgPermission))
         .min(1, "Select at least one organization permission")
         .max(Object.keys(AdminOrgPermission).length)
         .refine((values) => new Set(values).size === values.length, "Duplicate organization permission"),
@@ -153,6 +155,31 @@ export function isOpen(c: Config, now = Date.now()) {
   return c.published && (!c.opens || Date.parse(c.opens) <= now) && (!c.closes || now < Date.parse(c.closes));
 }
 
+// Keep user content as plain text. React handles escaping for its output context.
+export function isPlainText(value: string, multiline = false) {
+  return !/[\p{Cc}\p{Cs}\p{Bidi_Control}]/u.test(multiline ? value.replace(/[\r\n\t]/g, "") : value);
+}
+
+function validUrl(value: string) {
+  if (
+    value.length > 2048 ||
+    !/^https?:\/\//i.test(value) ||
+    /[\s\\]/u.test(value) ||
+    !z.httpUrl().safeParse(value).success
+  )
+    return false;
+  const url = new URL(value);
+  return !url.username && !url.password;
+}
+
+export function isImageData(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 700000 &&
+    /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+  );
+}
+
 export function validateAnswers(fields: Field[], answers: Answers, submit: boolean) {
   if (Object.keys(answers).some((key) => !fields.some((f) => f.id === key))) return "Unknown field";
   for (const f of fields) {
@@ -179,15 +206,15 @@ export function validateAnswers(fields: Field[], answers: Answers, submit: boole
       valid =
         Array.isArray(value) &&
         new Set(value).size === value.length &&
-        value.every((v) => options.includes(v)) &&
+        value.every((v) => options.includes(v) && isPlainText(v)) &&
         value.length <= (f.max ?? options.length) &&
         (!submit || value.length >= Math.max(f.min ?? 0, f.required ? 1 : 0));
     } else if (f.type === "boolean") valid = typeof value === "boolean" && (!submit || !f.required || value);
     else if (typeof value !== "string") valid = false;
-    else if (f.type === "file")
-      valid = value.length <= 700000 && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
-    else if (f.type === "email") valid = z.email().safeParse(value).success;
-    else if (f.type === "url") valid = value.length <= 2048 && z.httpUrl().safeParse(value).success;
+    else if (f.type === "file") valid = isImageData(value);
+    else if (!isPlainText(value, f.type === "textarea")) valid = false;
+    else if (f.type === "email") valid = value.length <= 254 && z.email().safeParse(value).success;
+    else if (f.type === "url") valid = validUrl(value);
     else if (f.type === "select") valid = !!f.options?.includes(value);
     else valid = value.length <= (f.type === "textarea" ? 10000 : 500);
     if (!valid) return `Invalid answer for ${f.label}`;

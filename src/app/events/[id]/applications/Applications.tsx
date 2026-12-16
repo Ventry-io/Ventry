@@ -18,6 +18,7 @@ import {
   choices,
   visible,
   validateAnswers,
+  isImageData,
 } from "@/lib/applications/form";
 import { dealerForm, dealerPresets } from "@/lib/applications/dealers";
 import QuestionEditor from "./QuestionEditor";
@@ -367,7 +368,7 @@ function Summary({ fields, answers }: { fields: Field[]; answers: Answers }) {
           <Fragment key={f.id}>
             <dt>{f.label}</dt>
             <dd>
-              {f.type === "file" && answers[f.id] ? (
+              {f.type === "file" && isImageData(answers[f.id]) ? (
                 <Image width={384} height={384} unoptimized src={String(answers[f.id])} alt={f.label} />
               ) : Array.isArray(answers[f.id]) ? (
                 (answers[f.id] as string[]).join(", ")
@@ -384,7 +385,7 @@ function Summary({ fields, answers }: { fields: Field[]; answers: Answers }) {
 function Applicant({ form, send }: { form: Form; send: Send }) {
   const { mine } = form;
   const fields = mine?.status === "NEEDS_CHANGES" ? mine.form : form.fields;
-  const editable = form.open && (!mine || mine.status === "DRAFT" || mine.status === "NEEDS_CHANGES");
+  const editable = mine?.status === "NEEDS_CHANGES" || (form.open && (!mine || mine.status === "DRAFT"));
   const stale = mine?.status === "DRAFT" && mine.version !== form.version;
   const [values, setValues] = useState<Answers>(() => {
     if (!mine) return form.defaults;
@@ -538,6 +539,10 @@ function Applicant({ form, send }: { form: Form; send: Send }) {
                                 const file = e.target.files?.[0];
                                 e.target.value = "";
                                 if (!file) return;
+                                if (!["image/jpeg", "image/png"].includes(file.type)) {
+                                  alert("Choose a JPEG or PNG image");
+                                  return;
+                                }
                                 if (file.size > 524288) {
                                   alert("Image exceeds 512 KiB");
                                   return;
@@ -562,7 +567,7 @@ function Applicant({ form, send }: { form: Form; send: Send }) {
                         )}
                       </label>
                       {f.description && <small>{f.description}</small>}
-                      {f.type === "file" && value && (
+                      {f.type === "file" && isImageData(value) && (
                         <>
                           <Image width={384} height={384} unoptimized src={String(value)} alt={f.label} />
                           <Button variant="outlined" type="button" onClick={() => change(f, "")}>

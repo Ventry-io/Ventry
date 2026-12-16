@@ -271,7 +271,7 @@ export default function CommunityPostCard({
                   aspectRatio: "4 / 3",
                   overflow: "hidden",
                   borderRadius: 2,
-                  bgcolor: "grey.100",
+                  bgcolor: "var(--liner)",
                 }}
               >
                 <Image src={url} alt="" fill sizes="(min-width: 900px) 420px, 100vw" style={{ objectFit: "cover" }} />

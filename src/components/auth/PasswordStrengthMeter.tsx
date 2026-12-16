@@ -68,7 +68,7 @@ export default function PasswordStrengthMeter({
         sx={{
           height: 10,
           borderRadius: 5,
-          backgroundColor: '#e0e0e0',
+          backgroundColor: 'var(--liner-strong)',
           '& .MuiLinearProgress-bar': {
             backgroundColor: colors[result.score],
           }

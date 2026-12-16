@@ -69,7 +69,7 @@ const photoGridStyles = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    bgcolor: 'grey.200'
+    bgcolor: 'var(--liner)'
   },
   primaryChip: {
     position: 'absolute',

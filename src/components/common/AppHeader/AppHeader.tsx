@@ -14,6 +14,7 @@ import { BRAND_NAME } from "@/lib/brand";
 import Link from "next/link";
 import { useSession } from "@/lib/auth/client";
 import { usePathname } from "next/navigation";
+import ColorModeToggle from "@/components/common/ColorModeToggle";
 import NotificationBell from "@/components/common/NotificationBell/NotificationBell";
 import { PROFILE_PICTURE_CHANGED_EVENT } from "@/lib/user/profilePictureEvents";
 
@@ -188,6 +189,8 @@ export default function AppHeader() {
                     >
                         {user ? "Logout" : "Login"}
                     </Button>}
+
+                    <ColorModeToggle />
 
                     {user && <NotificationBell />}
 

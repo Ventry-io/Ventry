@@ -120,7 +120,7 @@ function PaymentStatusContent() {
               Your registration is <strong>pending</strong>. Please complete the transfer using the details below to secure your spot.
             </Alert>
 
-            <Paper variant="outlined" sx={{ p: 3, bgcolor: 'grey.50', mb: 4 }}>
+            <Paper variant="outlined" sx={{ p: 3, bgcolor: 'var(--liner)', mb: 4 }}>
               <Typography variant="h6" gutterBottom>Payment Details</Typography>
               <Divider sx={{ mb: 2 }} />
               <Stack spacing={2}>

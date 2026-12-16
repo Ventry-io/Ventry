@@ -192,7 +192,7 @@ function SortableItem({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                bgcolor: 'grey.200',
+                bgcolor: 'var(--liner)',
               }}
             >
               <Typography>{getInitials()}</Typography>
@@ -269,7 +269,7 @@ function MobileGalleryItem({
           aspectRatio: '1',
           borderRadius: 1.5,
           overflow: 'hidden',
-          bgcolor: 'grey.200'
+          bgcolor: 'var(--liner)'
         }}
       >
         {picture.signedUrl ? (
@@ -820,7 +820,7 @@ export default function ProfilePictureGallery({
                   aspectRatio: '1',
                   borderRadius: 2,
                   overflow: 'hidden',
-                  bgcolor: 'grey.200',
+                  bgcolor: 'var(--liner)',
                   cursor: 'pointer'
                 }}
               >
@@ -943,7 +943,7 @@ export default function ProfilePictureGallery({
             </DndContext>
           ) : (
             <Box sx={{ textAlign: 'center', py: 4 }}>
-              <Avatar sx={{ width: 80, height: 80, margin: '0 auto', mb: 2, bgcolor: 'grey.200' }}>
+              <Avatar sx={{ width: 80, height: 80, margin: '0 auto', mb: 2, bgcolor: 'var(--liner)' }}>
                 <Typography variant="h4">{getInitials()}</Typography>
               </Avatar>
               <Typography variant="h6" gutterBottom>No profile pictures yet</Typography>
@@ -955,7 +955,7 @@ export default function ProfilePictureGallery({
 
           {/* Selected Picture Info */}
           {!isMobile && selectedPicture && (
-            <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1, mb: 2 }}>
+            <Box sx={{ p: 2, bgcolor: 'var(--liner)', borderRadius: 1, mb: 2 }}>
               <Typography variant="subtitle2" gutterBottom>
                 Selected Picture
                 {selectedPicture.isPrimary && (

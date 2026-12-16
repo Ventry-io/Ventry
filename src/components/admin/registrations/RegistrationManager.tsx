@@ -770,7 +770,7 @@ export default function RegistrationManager({ eventId }: { eventId: string }) {
                     </Typography>
                   )}
 
-                  <Box sx={{ bgcolor: 'grey.50', p: 1, borderRadius: 1 }}>
+                  <Box sx={{ bgcolor: 'var(--liner)', p: 1, borderRadius: 1 }}>
                     {item.changes.map((change) => (
                       <Grid container key={`${change.label}:${change.old}:${change.new}`} spacing={1} sx={{ py: 0.5 }}>
                         <Grid size={{ xs: 4 }}>

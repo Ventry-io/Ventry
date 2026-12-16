@@ -290,7 +290,7 @@ export default function CommunityComposer({ eventId, disabledReason, onPostCreat
                       aspectRatio: "4 / 3",
                       overflow: "hidden",
                       borderRadius: 1,
-                      bgcolor: "grey.100",
+                      bgcolor: "var(--liner)",
                     }}
                   >
                     <Box

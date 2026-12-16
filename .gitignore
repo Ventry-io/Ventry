@@ -68,6 +68,7 @@ db_dump*
 !/package-lock.json
 /*.md
 /.*
+!/.snyk
 !/.docker
 !/.github/
 !/.github/scripts/

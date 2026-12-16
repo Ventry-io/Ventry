@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
-import { PAGE_FONTS, contrastRatio, type PageTheme } from "@/types/schemas/event/page";
+import { PAGE_FONTS, PageThemeSchema, contrastRatio, type PageTheme } from "@/types/schemas/event/page";
 import { PAGE_ROOT_CLASS } from "@/lib/events/page-css";
 
 // shortcut: animation is detected by the .gif extension; remote animated WebP/PNG still play under reduced motion.
@@ -22,18 +22,33 @@ export function siteFont(theme: PageTheme) {
   return theme.customFontUrl ? `"vp-custom", ${PAGE_FONTS[theme.font]}` : PAGE_FONTS[theme.font];
 }
 
+const DEFAULT_COLORS = PageThemeSchema.parse({});
+
+// ponytail: an untouched default palette (white/#202020/#1565c0) follows Ventry's light/dark mode.
+// An organizer who picks exactly these three colors gets the app palette too; add an explicit "follow app theme" flag if that matters.
+/** Organizer colors, or MUI theme variables when the page still uses the schema defaults. */
+export function siteColors(theme: PageTheme) {
+  const isDefault = theme.background === DEFAULT_COLORS.background && theme.foreground === DEFAULT_COLORS.foreground && theme.accent === DEFAULT_COLORS.accent;
+  if (isDefault) return {
+    background: "var(--mui-palette-background-default)", foreground: "var(--mui-palette-text-primary)",
+    accent: "var(--mui-palette-primary-main)", onAccent: "var(--mui-palette-primary-contrastText)",
+  };
+  return { background: theme.background, foreground: theme.foreground, accent: theme.accent, onAccent: onColor(theme.accent) };
+}
+
 function themeSx(theme: PageTheme) {
+  const c = siteColors(theme);
   return {
-    bgcolor: theme.background, color: theme.foreground, fontFamily: siteFont(theme),
+    bgcolor: c.background, color: c.foreground, fontFamily: siteFont(theme),
     "& .MuiTypography-root, & .MuiButton-root": { fontFamily: "inherit" },
     "& .MuiTypography-root": { color: "inherit" },
     "& .MuiPaper-root": { bgcolor: "inherit", color: "inherit" },
-    "& a:not(.MuiButton-root)": { color: theme.accent },
-    "& .MuiButton-contained": { bgcolor: theme.accent, color: onColor(theme.accent) },
-    "& .MuiButton-outlined, & .MuiButton-text": { color: theme.accent, borderColor: theme.accent },
-    "& .MuiTab-root": { color: theme.foreground },
-    "& .MuiTab-root.Mui-selected": { color: theme.accent },
-    "& .MuiTabs-indicator": { bgcolor: theme.accent },
+    "& a:not(.MuiButton-root)": { color: c.accent },
+    "& .MuiButton-contained": { bgcolor: c.accent, color: c.onAccent },
+    "& .MuiButton-outlined, & .MuiButton-text": { color: c.accent, borderColor: c.accent },
+    "& .MuiTab-root": { color: c.foreground },
+    "& .MuiTab-root.Mui-selected": { color: c.accent },
+    "& .MuiTabs-indicator": { bgcolor: c.accent },
     overflowWrap: "anywhere",
   } as const;
 }
@@ -41,7 +56,7 @@ function themeSx(theme: PageTheme) {
 /** The organizer-styled area. contain: paint keeps custom CSS from painting over Ventry UI outside it. */
 /** Page-wide background behind header, menu and content; the colour stays as fallback while the image loads. */
 export const pageBackgroundSx = (theme: PageTheme) => ({
-  bgcolor: theme.background, color: theme.foreground,
+  bgcolor: siteColors(theme).background, color: siteColors(theme).foreground,
   ...(theme.backgroundImage ? { backgroundImage: `url("${theme.backgroundImage}")`, backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: { md: "fixed" } } : {}),
 });
 

@@ -25,7 +25,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Elements } from "@stripe/react-stripe-js";
-import { stripePromise } from "@/lib/stripeClient";
+import { stripePromise, useStripeAppearance } from "@/lib/stripeClient";
 import PaymentForm from "./registration/PaymentForm";
 import QRCode from "react-qr-code";
 import { formatTicketQrPayload } from "@/lib/tickets/qr";
@@ -53,6 +53,7 @@ interface EventRegistrationStatusProps {
 }
 
 export default function EventRegistrationStatus({ registration, event }: EventRegistrationStatusProps) {
+  const stripeAppearance = useStripeAppearance();
   const [loading, setLoading] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
@@ -266,7 +267,7 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
         <DialogTitle>Complete Your Payment</DialogTitle>
         <DialogContent dividers>
           {clientSecret && (
-            <Elements stripe={stripePromise} options={{ clientSecret }}>
+            <Elements stripe={stripePromise} options={{ clientSecret, appearance: stripeAppearance }}>
               <PaymentForm onSuccess={handlePaymentSuccess} />
             </Elements>
           )}

@@ -17,7 +17,6 @@ import {
   Typography,
 } from "@mui/material";
 import { AddPhotoAlternate, Gif, Send } from "@mui/icons-material";
-import { alpha } from "@mui/material/styles";
 import GiphyPicker from "./GiphyPicker";
 import type { CommunityCommentView } from "./types";
 
@@ -68,7 +67,7 @@ function renderHighlightedContent(text: string) {
         component="span"
         sx={{
           color: "primary.main",
-          bgcolor: theme => alpha(theme.palette.primary.main, 0.12),
+          bgcolor: "rgba(var(--mui-palette-primary-mainChannel) / 0.12)",
           borderRadius: "3px",
         }}
       >

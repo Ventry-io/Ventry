@@ -26,7 +26,7 @@ import {
 import { useRouter } from 'next/navigation';
 import type { SerializedProduct, SerializedStayPolicy } from '@/types/event';
 import { Elements } from '@stripe/react-stripe-js';
-import { stripePromise } from '@/lib/stripeClient';
+import { stripePromise, useStripeAppearance } from '@/lib/stripeClient';
 import PaymentForm from '@/components/events/registration/PaymentForm';
 
 type EditMode = 'create' | 'full' | 'extras';
@@ -123,6 +123,7 @@ export default function RegistrationWizard({
   const initialAddonIds = uniqueIds([...lockedAddonIds, ...fallbackAddonIds]);
   const defaultCreateTicketId = ticketProducts[0]?.id || '';
 
+  const stripeAppearance = useStripeAppearance();
   const [activeStep, setActiveStep] = useState(0);
   const [selectedProductId, setSelectedProductId] = useState<string>(existingTicketId || (editMode === 'create' ? defaultCreateTicketId : ''));
   const [selectedAccommodationId, setSelectedAccommodationId] = useState<string>(existingAccommodationId);
@@ -776,7 +777,7 @@ export default function RegistrationWizard({
             {steps[activeStep] === 'Payment' && clientSecret && (
               <Box>
                 <Typography variant="h6" gutterBottom>Complete Payment</Typography>
-                <Elements stripe={stripePromise} options={{ clientSecret }}>
+                <Elements stripe={stripePromise} options={{ clientSecret, appearance: stripeAppearance }}>
                   <PaymentForm onSuccess={handlePaymentSuccess} />
                 </Elements>
               </Box>

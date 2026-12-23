@@ -134,3 +134,25 @@ export async function createSubscriber(): Promise<Redis> {
   }
   return subscriber;
 }
+
+// Per-minute counters. Single-process deployments without Redis use the same fixed window locally.
+const counts = new Map<string, number>();
+let currentMinute = 0;
+export async function countRequests(key: string) {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (redisUrl) {
+    const redis = await ensureRedis();
+    const bucket = `requests:${minute}:${key}`;
+    const result = await redis.multi().incr(bucket).expire(bucket, 120).exec();
+    if (!result || result[0][0] || result[1][0] || typeof result[0][1] !== "number")
+      throw new Error("Request counter unavailable");
+    return result[0][1];
+  }
+  if (minute !== currentMinute) {
+    counts.clear();
+    currentMinute = minute;
+  }
+  const count = (counts.get(key) ?? 0) + 1;
+  counts.set(key, count);
+  return count;
+}

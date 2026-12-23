@@ -89,7 +89,7 @@ export const checkOccupancyLimits = (
 }
 
 const CustomFieldType = z.enum(["text", "number", "boolean", "select"]);
-const CustomFieldSchema = z.object({
+export const CustomFieldSchema = z.object({
   id: z.string(),
   label: z.string().min(1, "Label is required"),
   type: CustomFieldType,

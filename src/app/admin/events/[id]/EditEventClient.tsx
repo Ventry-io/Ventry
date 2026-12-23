@@ -70,6 +70,9 @@ export default function EditEventClient({ event, canWrite = true }: EditEventCli
   return (
     <Box sx={{ py: 4 }}>
       {!canWrite ? <Alert severity="info" sx={{ mb: 2 }}>You have read-only access. Contact the organization owner to edit this event.</Alert> : null}
+      <Alert severity="info" sx={{ mb: 2 }} action={<Button href={`/admin/events/${event.id}/applications`}>Application forms</Button>}>
+        Create and publish application forms or review submissions for this event.
+      </Alert>
       <Alert severity="info" sx={{ mb: 2 }} action={<Button href={`/admin/events/${event.id}/page-designer`}>Open page designer</Button>}>
         Design the public event page, subpages, menu and custom CSS in the page designer.
       </Alert>

@@ -29,6 +29,7 @@ import {
   Groups,
   Hotel,
   Palette,
+  Assignment,
   Campaign
 } from '@mui/icons-material';
 import Link from 'next/link';
@@ -104,7 +105,7 @@ export default function EventList({ initialEvents }: EventListProps) {
     {
       field: 'actions',
       headerName: 'Actions',
-      width: 310,
+      width: 385,
       sortable: false,
       renderCell: (params: GridRenderCellParams) => (
         <Stack direction="row" spacing={1}>
@@ -124,6 +125,15 @@ export default function EventList({ initialEvents }: EventListProps) {
             aria-label="Page designer"
           >
             <Palette fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            component={Link}
+            href={`/admin/events/${params.row.id}/applications`}
+            title="Application forms"
+            aria-label="Application forms"
+          >
+            <Assignment fontSize="small" />
           </IconButton>
           <IconButton 
             size="small" 

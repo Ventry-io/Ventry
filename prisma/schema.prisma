@@ -21,6 +21,7 @@ model ProfilePicture {
 }
 
 model User {
+  applications ApplicationSubmission[]
   id                   String               @id @default(cuid(2))
   name                 String?              @db.VarChar(255)
   username             String?              @unique @db.VarChar(255)
@@ -221,6 +222,7 @@ model Verification {
 }
 
 model Event {
+  applicationTypes ApplicationType[]
   name                String
   description         String
   startDate           DateTime
@@ -1004,4 +1006,70 @@ model CommunicationDelivery {
 
   @@unique([campaignId, registrationId, channel])
   @@index([campaignId, status, nextAttemptAt])
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  NEEDS_CHANGES
+  APPROVED
+  WAITLISTED
+  REJECTED
+  WITHDRAWN
+}
+
+model ApplicationType {
+  id             String                  @id @default(cuid())
+  eventId        Int
+  organizationId String?
+  event          Event                   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  version        Int                     @default(1)
+  config         Json
+  submissions    ApplicationSubmission[]
+
+  @@index([eventId, organizationId])
+}
+
+model ApplicationSubmission {
+  id         String              @id @default(cuid())
+  typeId     String
+  type       ApplicationType     @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version    Int
+  form       Json
+  answers    Json
+  draft      Json?
+  revision   Int                 @default(1)
+  status     ApplicationStatus
+  reviewerId String?
+  updatedAt  DateTime            @updatedAt
+  history    ApplicationReview[]
+  proposal   ProgramProposal?
+
+  @@unique([typeId, userId])
+  @@index([typeId, status])
+  @@index([userId])
+}
+
+model ApplicationReview {
+  submissionId String
+  submission   ApplicationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  revision     Int
+  actorId      String
+  status       ApplicationStatus
+  comment      String?
+  note         String?
+  score        Int?
+  answers      Json?
+  createdAt    DateTime              @default(now())
+
+  @@id([submissionId, revision])
+}
+
+model ProgramProposal {
+  submissionId String                @id
+  submission   ApplicationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  createdAt    DateTime              @default(now())
 }

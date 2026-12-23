@@ -2,6 +2,10 @@ export {
   AdminInvitationStatus,
   AdminOrgPermission,
   AdminType,
+  CommunicationCampaignStatus,
+  CommunicationCategory,
+  CommunicationChannel,
+  CommunicationDeliveryStatus,
   CommunityFeedbackType,
   CommunityPostType,
   EventStatus,
@@ -14,6 +18,7 @@ export {
   ProductType,
   RegistrationStatus,
   SupportTicketStatus,
+  TelegramChatType,
 } from "./prisma/client";
 
 export type {

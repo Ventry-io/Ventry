@@ -86,6 +86,8 @@ export default function AdminCheckInScanner({ eventId }: AdminCheckInScannerProp
 
   const [snapshot, setSnapshot] = useState<CheckInSnapshot | null>(null);
   const [selectedRegistration, setSelectedRegistration] = useState<CheckInSnapshotRegistration | null>(null);
+  // Token of the QR that opened the dialog; undefined for manual entry (#189).
+  const scannedQrTokenRef = useRef<string | undefined>(undefined);
   const [manualTicketId, setManualTicketId] = useState("");
   const [pendingCount, setPendingCount] = useState(0);
   const [loadingSnapshot, setLoadingSnapshot] = useState(true);
@@ -155,6 +157,7 @@ export default function AdminCheckInScanner({ eventId }: AdminCheckInScannerProp
               clientOperationId: operation.clientOperationId,
               ticketId: operation.ticketId,
               scannedAt: operation.scannedAt,
+              qrToken: operation.qrToken,
             })),
           }),
         });
@@ -254,8 +257,15 @@ export default function AdminCheckInScanner({ eventId }: AdminCheckInScannerProp
       return;
     }
 
+    const expectedToken = registrationsByTicket.get(payload.ticketId)?.qrToken;
+    if (expectedToken && expectedToken !== payload.token) {
+      setMessage({ severity: "error", text: "Invalid ticket QR code. Check the attendee's ID manually." });
+      return;
+    }
+
+    scannedQrTokenRef.current = payload.token;
     handleTicketId(payload.ticketId, "scan");
-  }, [eventId, handleTicketId, selectedRegistration]);
+  }, [eventId, handleTicketId, registrationsByTicket, selectedRegistration]);
 
   const startScanner = async () => {
     if (!videoRef.current) {
@@ -313,6 +323,7 @@ export default function AdminCheckInScanner({ eventId }: AdminCheckInScannerProp
       return;
     }
 
+    scannedQrTokenRef.current = undefined;
     handleTicketId(ticketId);
   };
 
@@ -328,6 +339,7 @@ export default function AdminCheckInScanner({ eventId }: AdminCheckInScannerProp
       eventId,
       ticketId: selectedRegistration.ticketId,
       scannedAt: new Date().toISOString(),
+      qrToken: scannedQrTokenRef.current,
     };
 
     try {

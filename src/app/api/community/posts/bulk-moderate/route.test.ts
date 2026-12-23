@@ -176,6 +176,6 @@ describe("POST /api/community/posts/bulk-moderate", () => {
       postRequest({ eventId: 42, postIds: ["post-1"], action: "approve" }),
     );
 
-    expect(mockedCheckEventAdminAuth).toHaveBeenCalledWith(42, expect.anything());
+    expect(mockedCheckEventAdminAuth).toHaveBeenCalledWith(42, expect.anything(), "COMMUNITY", true);
   });
 });

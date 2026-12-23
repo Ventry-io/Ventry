@@ -28,6 +28,7 @@ import {
   type GridColDef, 
   type GridRenderCellParams 
 } from '@mui/x-data-grid';
+import { centsToEuros } from '@/lib/money';
 import { 
   Edit, 
   CheckCircle, 
@@ -37,9 +38,17 @@ import {
   Print
 } from '@mui/icons-material';
 
+// Members without finance access get payments without an amount.
+const euroLabel = (cents?: number) => (cents === undefined ? '-' : `${centsToEuros(cents)}€`);
+
 interface Registration {
   id: string;
   ticketId: number;
+  crewDepartment?: string | null;
+  crewRole?: string | null;
+  canWrite?: boolean;
+  canApprove?: boolean;
+  canManageFinances?: boolean;
   status: 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'CANCELLED' | 'WAITLISTED';
   preferences: {
     productId?: string;
@@ -71,7 +80,7 @@ interface Registration {
     product: {
       id: string;
       name: string;
-      price: number;
+      priceCents: number;
       type: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
     };
   }>;
@@ -81,13 +90,13 @@ interface Registration {
     product: {
       id: string;
       name: string;
-      price: number;
+      priceCents: number;
       type: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
     };
   }>;
   payments: Array<{
     id: string;
-    amount: number;
+    amountCents?: number;
     paymentStatus: string;
     paymentProvider: string;
     createdAt: string;
@@ -112,7 +121,7 @@ interface HistoryItem {
 interface FullEvent {
   id: number;
   name: string;
-  products: Array<{ id: string; name: string; price: number; type: 'TICKET' | 'ACCOMMODATION' | 'ADDON' }>;
+  products: Array<{ id: string; name: string; priceCents: number; type: 'TICKET' | 'ACCOMMODATION' | 'ADDON' }>;
   customFields: Array<{ id: string; label: string; type: 'text' | 'number' | 'boolean' | 'select'; options?: string[] }>;
 }
 
@@ -130,7 +139,7 @@ function resolveSelectedTicketId(reg: Registration) {
   return '';
 }
 
-export default function RegistrationManager() {
+export default function RegistrationManager({ eventId }: { eventId: string }) {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -155,8 +164,8 @@ export default function RegistrationManager() {
     setLoading(true);
     try {
       const url = statusFilter === 'ALL' 
-        ? '/api/admin/registrations' 
-        : `/api/admin/registrations?status=${statusFilter}`;
+        ? `/api/admin/registrations?eventId=${eventId}`
+        : `/api/admin/registrations?eventId=${eventId}&status=${statusFilter}`;
       
       const response = await fetch(url);
       if (!response.ok) throw new Error('Failed to fetch registrations');
@@ -167,7 +176,7 @@ export default function RegistrationManager() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, eventId]);
 
   const fetchEventDetails = async (eventId: number) => {
     setEventLoading(true);
@@ -276,7 +285,7 @@ export default function RegistrationManager() {
         body: JSON.stringify({
           status: selectedReg.status,
           paymentStatus: selectedReg.payments[0]?.paymentStatus,
-          paymentAmount: selectedReg.payments[0]?.amount,
+          paymentAmountCents: selectedReg.payments[0]?.amountCents,
           notes: selectedReg.notes,
           preferences: selectedReg.preferences,
           customFieldData: selectedReg.customFieldData
@@ -288,12 +297,12 @@ export default function RegistrationManager() {
         if (data.finance?.action === 'UPCHARGE_REQUIRED') {
           setFinanceNotice({
             severity: 'info',
-            message: `Registration updated. Additional payment required: ${data.finance.amount}EUR. User should complete the new payment request.`,
+            message: `Registration updated. Additional payment required: ${centsToEuros(data.finance.amountCents)}EUR. User should complete the new payment request.`,
           });
         } else if (data.finance?.action === 'MANUAL_REFUND_RECOMMENDED') {
           setFinanceNotice({
             severity: 'warning',
-            message: `Registration updated. Overpayment detected (${data.finance.amount}EUR). Review and process refund manually.`,
+            message: `Registration updated. Overpayment detected (${centsToEuros(data.finance.amountCents)}EUR). Review and process refund manually.`,
           });
         } else {
           setFinanceNotice({
@@ -360,7 +369,7 @@ export default function RegistrationManager() {
             sx={{ textTransform: 'none' }}
           >
             <Stack direction="row" alignItems="center" spacing={1}>
-              <Typography variant="body2">{p.amount}€</Typography>
+              <Typography variant="body2">{euroLabel(p.amountCents)}</Typography>
               <Chip 
                 label={p.paymentStatus} 
                 size="small" 
@@ -371,6 +380,12 @@ export default function RegistrationManager() {
           </Button>
         );
       }
+    },
+    {
+      field: 'crew',
+      headerName: 'Crew department / role',
+      width: 210,
+      valueGetter: (_value, row) => [row.crewDepartment, row.crewRole].filter(Boolean).join(' · ') || '—',
     },
     {
       field: 'selection',
@@ -408,7 +423,7 @@ export default function RegistrationManager() {
       width: 120,
       renderCell: (params: GridRenderCellParams) => {
         const s = params.row.status;
-        if (s === 'PENDING') {
+        if (s === 'PENDING' && params.row.canApprove !== false) {
           return (
             <IconButton color="success" onClick={() => void handleUpdateStatus(params.row.id, 'APPROVED')} title="Approve">
               <CheckCircle />
@@ -423,7 +438,7 @@ export default function RegistrationManager() {
       headerName: 'Manage',
       width: 80,
       renderCell: (params: GridRenderCellParams) => (
-        <IconButton onClick={() => void handleOpenEdit(params.row as Registration)}>
+        <IconButton aria-label="Edit registration" disabled={params.row.canWrite === false} onClick={() => void handleOpenEdit(params.row as Registration)}>
           <Edit fontSize="small" />
         </IconButton>
       )
@@ -503,6 +518,8 @@ export default function RegistrationManager() {
                 <TextField
                   select
                   fullWidth
+                  disabled={selectedReg.canManageFinances === false}
+                  helperText={selectedReg.canManageFinances === false ? 'Finances permission required to change payments.' : undefined}
                   value={selectedReg.payments[0]?.paymentStatus || 'PENDING'}
                   onChange={(e) => {
                     const newPayments = [...selectedReg.payments];
@@ -535,7 +552,7 @@ export default function RegistrationManager() {
                         selectedReg.registrationItems.map((item) => (
                           <Chip
                             key={item.id}
-                            label={`${item.product.name} (${item.product.price}EUR)`}
+                            label={`${item.product.name} (${centsToEuros(item.product.priceCents)}EUR)`}
                             color={item.product.type === 'TICKET' ? 'primary' : 'default'}
                             variant={item.product.type === 'TICKET' ? 'filled' : 'outlined'}
                             size="small"
@@ -585,7 +602,7 @@ export default function RegistrationManager() {
                       })}
                     >
                       {fullEvent?.products.filter((p) => p.type === 'TICKET').map(p => (
-                        <MenuItem key={p.id} value={p.id}>{p.name} ({p.price}€)</MenuItem>
+                        <MenuItem key={p.id} value={p.id}>{p.name} ({centsToEuros(p.priceCents)}€)</MenuItem>
                       ))}
                     </TextField>
                   </Grid>
@@ -753,7 +770,7 @@ export default function RegistrationManager() {
                     </Typography>
                   )}
 
-                  <Box sx={{ bgcolor: 'grey.50', p: 1, borderRadius: 1 }}>
+                  <Box sx={{ bgcolor: 'var(--liner)', p: 1, borderRadius: 1 }}>
                     {item.changes.map((change) => (
                       <Grid container key={`${change.label}:${change.old}:${change.new}`} spacing={1} sx={{ py: 0.5 }}>
                         <Grid size={{ xs: 4 }}>
@@ -812,7 +829,7 @@ export default function RegistrationManager() {
               <Box>
                 <Stack direction="row" justifyContent="space-between" mb={1}>
                   <Typography variant="body2">Registration: {selectedReg.event.name}</Typography>
-                  <Typography variant="body2" fontWeight="bold">{selectedReg.payments[0].amount}€</Typography>
+                  <Typography variant="body2" fontWeight="bold">{euroLabel(selectedReg.payments[0].amountCents)}</Typography>
                 </Stack>
                 <Typography variant="caption" color="text.secondary">
                   Method: {selectedReg.payments[0].paymentProvider || 'Stripe'}
@@ -823,7 +840,7 @@ export default function RegistrationManager() {
 
               <Stack direction="row" justifyContent="space-between">
                 <Typography variant="h6">Total</Typography>
-                <Typography variant="h6" color="primary.main">{selectedReg.payments[0].amount}€</Typography>
+                <Typography variant="h6" color="primary.main">{euroLabel(selectedReg.payments[0].amountCents)}</Typography>
               </Stack>
 
               <Alert severity="info" icon={<Receipt />} sx={{ mt: 2 }}>

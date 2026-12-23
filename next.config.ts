@@ -29,7 +29,8 @@ function normalizeOrigin(value: string | undefined): string | null {
 }
 
 function getTrustedOrigins() {
-  const origins = new Set(DEFAULT_SERVER_ACTION_ORIGINS);
+  // Production trusts only its configured URLs: the dev host is same-site and runs unreviewed branches.
+  const origins = new Set(process.env.NODE_ENV === "production" ? [] : DEFAULT_SERVER_ACTION_ORIGINS);
 
   for (const key of SERVER_ACTION_URL_ENV_KEYS) {
     const origin = normalizeOrigin(process.env[key]);
@@ -63,8 +64,45 @@ try {
   process.exit(1);
 }
 
+const BASE_SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "geolocation=(), microphone=(), camera=(self)" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+];
+
+const STRIPE_ORIGINS = "https://js.stripe.com https://connect-js.stripe.com";
+const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
+
+const PAGE_CSP = [
+  `script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === "production" ? "" : "'unsafe-eval' "}${STRIPE_ORIGINS} ${TURNSTILE_ORIGIN}`,
+  `frame-src 'self' ${STRIPE_ORIGINS} https://hooks.stripe.com ${TURNSTILE_ORIGIN} https://www.openstreetmap.org https://t.me`,
+  "script-src-attr 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        // Pages. 'unsafe-inline' stays: a nonce CSP forces dynamic rendering, which fights cacheComponents.
+        source: "/:path*",
+        headers: [...BASE_SECURITY_HEADERS, { key: "Content-Security-Policy", value: PAGE_CSP }],
+      },
+      {
+        // API responses are JSON or printable HTML (badges): never run script there (#177).
+        source: "/api/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; font-src * data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" },
+        ],
+      },
+    ];
+  },
   allowedDevOrigins: ['localhost', 'local.dev', 'ventry.localhost'],
   cacheComponents: true,
   experimental: {

@@ -44,6 +44,7 @@ yarn-error.log*
 .env*
 !.docker/.dev.env.example
 !.docker/.prod.env.example
+!.docker/postgres/.env.example
 
 # vercel
 .vercel
@@ -53,6 +54,10 @@ yarn-error.log*
 next-env.d.ts
 
 /backups/
+*.bak
+*.dump
+*.sql.gz
+db_dump*
 
 .github/instructions/
 # Snyk Security Extension - AI Rules (auto-generated)
@@ -63,6 +68,7 @@ next-env.d.ts
 !/package-lock.json
 /*.md
 /.*
+!/.snyk
 !/.docker
 !/.github/
 !/.github/scripts/

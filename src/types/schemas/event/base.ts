@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { MAX_PRICE_EUROS } from "@/lib/money";
+import { StayPolicySchema, type StayPolicy } from "./accommodation";
 
 const EventIdSchema = z.uuid();
 type EventId = z.infer<typeof EventIdSchema>;
@@ -10,9 +12,9 @@ const LocationSchema = z.object({
     name: z.string().min(1, "Venue name is required"),
     address: z.string().min(1, "Address is required"),
     city: z.string().min(1, "City is required"),
-    state: z.string().min(1, "State is required"),
+    state: z.string().default(""),
     country: z.string().min(1, "Country is required"),
-    postalCode: z.string().min(1, "Postal code is required"),
+    postalCode: z.string().default(""),
 }).strict();
 type Location = z.infer<typeof LocationSchema>;
 
@@ -27,141 +29,15 @@ const ProductSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().min(1, "Product name is required"),
   description: z.string().nullable().optional(),
-  price: z.coerce.number().nonnegative("Price cannot be negative"),
+  price: z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>().nonnegative("Price cannot be negative").max(MAX_PRICE_EUROS, "Price is too high").multipleOf(0.01, "Price can have at most 2 decimal places")),
   type: ProductTypeSchema,
   capacity: z.coerce.number().int().positive().nullable().optional(),
-  order: z.coerce.number().int().default(0)
+  order: z.coerce.number().int().default(0),
+  /** Accommodation: beds per room. capacity counts room bookings; roommates join via invitation. */
+  minOccupants: z.coerce.number().int().min(1).max(20).optional(),
+  maxOccupants: z.coerce.number().int().min(1).max(20).optional(),
 }).passthrough();
 type Product = z.infer<typeof ProductSchema>;
-
-/**
- * Hotel/Stay policy of the event.
- * Policies are now scoped per hotel so the registration flow can calculate
- * early/late fees from the selected room price while still allowing overrides.
- */
-const StayFeeModeSchema = z.enum(["AUTO", "CUSTOM"]);
-
-const HotelStayPolicySchema = z.object({
-  main: z.object({
-    /** First regular Check-in date */
-    checkIn: z.coerce.date(),
-    /** Regular Check-out date */
-    checkOut: z.coerce.date(),
-  }).strict(),
-
-  earlyArrival: z.object({
-    /** Does event allow early arrival? */
-    enabled: z.boolean().default(false),
-    /** Optional early check-in date */
-    from: z.coerce.date().optional(),
-    /** Auto = use the selected room price; Custom = explicit fee */
-    pricingMode: StayFeeModeSchema.default("AUTO"),
-    /** costs per extra-night (if relevant) */
-    feePerNight: z.coerce.number().nonnegative().optional(),
-  }).strict(),
-
-  lateDeparture: z.object({
-    /** Is late-departure allowed?  */
-    enabled: z.boolean().default(false),
-    /** Optional late check-out date */
-    until: z.coerce.date().optional(),
-    /** Auto = use the selected room price; Custom = explicit fee */
-    pricingMode: StayFeeModeSchema.default("AUTO"),
-    /** costs per extra-night (if relevant) */
-    feePerNight: z.coerce.number().nonnegative().optional(),
-  }).strict()
-})
-.superRefine((data, ctx) => {
-  // Main order
-  if(data.main.checkOut <= data.main.checkIn) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["main", "checkOut"],
-      message: "Main check-out date must be after check-in date"
-    })
-  }
-
-  // Early arrival
-  if(data.earlyArrival.enabled) {
-    if(!data.earlyArrival.from) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["earlyArrival", "from"],
-        message: "Early arrival 'from' must be specified when enabled"
-      });
-    } else if(data.earlyArrival.from >= data.main.checkIn) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["earlyArrival", "from"],
-        message: "Early arrival 'from' must be before main check-in date"
-      });
-    }
-  }
-
-  // Late departure
-  if(data.lateDeparture.enabled) {
-    if(!data.lateDeparture.until) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["lateDeparture", "until"],
-        message: "Late departure 'until' must be specified when enabled"
-      });
-    } else if(data.lateDeparture.until <= data.main.checkOut) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["lateDeparture", "until"],
-        message: "Late departure 'until' must be after main check-out date"
-      });
-    }
-  }
-}).strict();
-
-const HotelSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1, "Hotel name is required"),
-  isPrimary: z.boolean().default(false),
-  roomTypeProductIds: z.array(z.string().min(1)).default([]),
-  stayPolicy: HotelStayPolicySchema,
-}).strict();
-
-const StayPolicySchema = z.object({
-  version: z.literal(2).default(2),
-  mainLocationIsAccommodation: z.boolean().default(false),
-  allowOverflowHotels: z.boolean().default(false),
-  samePolicyAcrossHotels: z.boolean().default(false),
-  hotels: z.array(HotelSchema).default([]),
-}).superRefine((data, ctx) => {
-  if ((data.mainLocationIsAccommodation || data.allowOverflowHotels) && data.hotels.length === 0) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["hotels"],
-      message: "Add at least one hotel when accommodation is enabled.",
-    });
-  }
-
-  if (data.hotels.length > 0) {
-    const primaryHotelCount = data.hotels.filter(hotel => hotel.isPrimary).length;
-    if (primaryHotelCount !== 1) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["hotels"],
-        message: "Exactly one hotel must be marked as primary.",
-      });
-    }
-  }
-
-  data.hotels.forEach((hotel, index) => {
-    if (hotel.roomTypeProductIds.length === 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["hotels", index, "roomTypeProductIds"],
-        message: "Add at least one room type for each hotel.",
-      });
-    }
-  });
-}).strict();
-type StayPolicy = z.infer<typeof StayPolicySchema>;
-
 
 // ---- Shared Cross-field refinement -----------------------------------------------
 
@@ -197,8 +73,23 @@ export const checkCapacityLimits = (
   }
 }
 
+export const checkOccupancyLimits = (
+  data: { products?: Array<Pick<Product, "minOccupants" | "maxOccupants">> },
+  cxt: z.RefinementCtx,
+) => {
+  data.products?.forEach((p, index) => {
+    if ((p.minOccupants ?? 1) > (p.maxOccupants ?? 1)) {
+      cxt.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Minimum occupants cannot exceed maximum occupants",
+        path: ["products", index, "minOccupants"],
+      });
+    }
+  });
+}
+
 const CustomFieldType = z.enum(["text", "number", "boolean", "select"]);
-const CustomFieldSchema = z.object({
+export const CustomFieldSchema = z.object({
   id: z.string(),
   label: z.string().min(1, "Label is required"),
   type: CustomFieldType,
@@ -225,7 +116,7 @@ export const EventBaseObject = z.object({
   startDate: z.coerce.date(),
   endDate: z.coerce.date(),
   location: LocationSchema,
-  imageUrl: z.url().nullable().optional(),
+  imageUrl: z.url({ protocol: /^https?$/ }).nullable().optional(),
   products: z.array(ProductSchema).default([]),
 
   /** Scheduled time for automatic status change to PUBLISHED */
@@ -239,7 +130,7 @@ export const EventBaseObject = z.object({
   /** Require organizer approval before payment can be made */
   requireApproval: z.boolean().default(false),
   /** Allow a ticket to be accepted only once at check-in */
-  scanOnce: z.boolean().default(false),
+  scanOnce: z.boolean().default(true),
   /** Enable the event community feed */
   communityEnabled: z.boolean().default(false),
   /** Keep posting/reactions open after the event end date */
@@ -263,7 +154,7 @@ export const EventBaseObject = z.object({
   schedule: z.array(ScheduleItemSchema).default([])
 });
 
-export const EventBaseSchema = EventBaseObject.superRefine(checkDateOrder).superRefine(checkCapacityLimits).strict();
+export const EventBaseSchema = EventBaseObject.superRefine(checkDateOrder).superRefine(checkCapacityLimits).superRefine(checkOccupancyLimits).strict();
 type EventBase = z.infer<typeof EventBaseSchema>;
 
 

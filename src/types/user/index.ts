@@ -7,8 +7,7 @@ import { optionalBirthDateSchema } from "@/types/schemas/birthdate";
 const userSchema = z.object({
   name: z.string().min(2).max(DISPLAY_NAME_MAX_LENGTH).optional(),
   email: z.email().optional(),
-  password: z.string().min(8).optional(),
-  profilePicture: z.url().nullable().optional(),
+  profilePicture: z.url({ protocol: /^https?$/ }).nullable().optional(),
   country: optionalCountryCodeSchema,
   legalName: z.string().max(200).nullable().optional(),
   addressLine1: z.string().max(200).nullable().optional(),
@@ -21,6 +20,7 @@ const userSchema = z.object({
   dateOfBirth: optionalBirthDateSchema,
   pronouns: z.string().max(50).optional(),
   showAge: z.boolean().optional(),
+  showConventions: z.boolean().optional(),
   showExactBirthdate: z.boolean().optional(),
   socialLinks: z.object({
     telegram: z.string().max(100).optional(),
@@ -29,11 +29,4 @@ const userSchema = z.object({
   }).optional(),
 });
 
-const createUserSchema = userSchema.extend({
-  name: z.string().min(2).max(DISPLAY_NAME_MAX_LENGTH),
-  email: z.email(),
-  password: z.string().min(8),
-}).strict();
-
-
-export { userSchema, createUserSchema };
+export { userSchema };

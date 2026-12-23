@@ -1,0 +1,135 @@
+.workspace {
+  padding-block: 2rem 5rem;
+  overflow-wrap: anywhere;
+}
+.workspace :is(form, fieldset, label, details, summary, .card) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace :is(form, fieldset, label),
+.workspace .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.workspace .card {
+  padding: clamp(0.875rem, 3vw, 1.5rem);
+}
+.workspace fieldset {
+  margin: 0;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+  border: 1px solid var(--rule-strong);
+  border-radius: 0.75rem;
+}
+.workspace legend {
+  padding-inline: 0.375rem;
+  max-width: 100%;
+  font-weight: 600;
+}
+.workspace .notifications {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem 1rem;
+}
+.workspace label {
+  gap: 0.375rem;
+  font-weight: 500;
+}
+.workspace label:has(input[type="checkbox"]) {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  min-height: 2rem;
+  cursor: pointer;
+}
+.workspace input[type="checkbox"] {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--ink-teal);
+}
+.workspace summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 0.75rem;
+  background: var(--liner);
+  font-weight: 600;
+  cursor: pointer;
+}
+.workspace summary::-webkit-details-marker {
+  display: none;
+}
+.workspace summary::after {
+  content: "";
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translate(-2px, -2px);
+}
+.workspace summary:is(:hover, :focus-visible),
+.workspace details[open] > summary {
+  color: var(--ink-teal);
+  border-color: currentColor;
+}
+.workspace details[open] > summary {
+  margin-bottom: 1rem;
+}
+.workspace details[open] > summary::after {
+  transform: rotate(225deg) translate(-2px, -2px);
+}
+.workspace :is(input:not([type="checkbox"]), select, textarea) {
+  box-sizing: border-box;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: var(--mui-palette-background-paper, Canvas);
+  border: 1px solid var(--mute);
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+}
+.workspace textarea {
+  resize: vertical;
+}
+.workspace option {
+  color: CanvasText;
+  background: Canvas;
+}
+.workspace :is(p, dd) {
+  white-space: pre-wrap;
+}
+.workspace dt {
+  font-weight: 600;
+}
+.workspace dd {
+  margin: 0 0 1rem;
+}
+.workspace img {
+  max-width: 100%;
+  max-height: 24rem;
+  object-fit: contain;
+}
+.workspace .card > :is(button, a) {
+  justify-self: start;
+}
+.workspace .presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+.workspace .pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}

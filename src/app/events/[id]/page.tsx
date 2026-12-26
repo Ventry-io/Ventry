@@ -29,6 +29,7 @@ import { centsToEuros } from "@/lib/money";
 import EventRegistrationStatus from "@/components/events/EventRegistrationStatus";
 import { qrTokenIfEligible } from "@/lib/tickets/qr-token";
 import RegistrationCountdown from "@/components/events/RegistrationCountdown";
+import { hasIndoorMap, hasOutdoorMap, normalizeVenueMap, venuePlaces } from "@/types/schemas/event/venue-map";
 import EventSchedule from "@/components/events/EventSchedule";
 import EventLocationMap from "@/components/events/EventLocationMap";
 import SupportTicketPanel from "@/components/events/SupportTicketPanel";
@@ -39,6 +40,7 @@ import PageLoadingState from "@/components/common/PageLoadingState";
 import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
 import { AttendeeCard } from "./AttendeeCard";
 
+const sessionTimeFormatter = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const eventDateFormatter = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" });
 
 export default function EventDetailPage({
@@ -128,6 +130,14 @@ async function EventDetailPageContent({
   const home = pageDesign.pages[0];
   const siteCss = buildSiteCss(theme, storageHost()).css;
   const siteCtx: SiteContext = { eventId: event.id, homeSlug: home.slug, telegramSource: "public", telegram: await loadTelegramFeeds(home.blocks) };
+  const venueMap = normalizeVenueMap(event.venueMap);
+  // Formatted here like the schedule itself, so both show the same time zone.
+  const mapSessions = ((event.schedule as unknown as SerializedEvent["schedule"]) || []).flatMap((item, index) => {
+    const start = new Date(item.startTime);
+    return item.locationId && !Number.isNaN(start.getTime())
+      ? [{ key: item.id || String(index), title: item.title, time: sessionTimeFormatter.format(start), locationId: item.locationId }]
+      : [];
+  });
   const priceLabel = ticketPriceLabel(event.products);
   const hasTickets = event.products.some(product => product.type === "TICKET");
   const startDate = new Date(event.startDate);
@@ -258,7 +268,7 @@ async function EventDetailPageContent({
           {/* Main Info */}
           <Grid size={{ xs: 12, md: 8 }}>
             <EventSiteFrame theme={theme} sx={{ p: { xs: 0, md: 1 } }}>
-            <EventPageContent blocks={home.blocks} ctx={siteCtx} slots={{
+            <EventPageContent venueMap={hasIndoorMap(venueMap) || hasOutdoorMap(venueMap) ? venueMap : null} sessions={mapSessions} blocks={home.blocks} ctx={siteCtx} slots={{
               about: <Box>
               <Typography variant="h4" gutterBottom fontWeight="bold">About this event</Typography>
               <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary', fontSize: '1.1rem' }}>
@@ -298,7 +308,7 @@ async function EventDetailPageContent({
             }}
               schedule={serializedEvent.schedule && serializedEvent.schedule.length > 0 && (
               <Box mb={6}>
-                <EventSchedule schedule={serializedEvent.schedule} />
+                <EventSchedule schedule={serializedEvent.schedule} venueLocations={venuePlaces(venueMap)} />
               </Box>
             )}
               community={event.communityEnabled && (

@@ -1,0 +1,1 @@
+ALTER TABLE "Event" ADD COLUMN "venueMap" JSONB NOT NULL DEFAULT '{}';

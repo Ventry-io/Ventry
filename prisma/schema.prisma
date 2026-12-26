@@ -243,6 +243,8 @@ model Event {
   pageDesign          Json            @default("{}")
   pageDesignDraft     Json?
   pageDesignPublishedAt DateTime?
+  /// Venue map with pins and optional floor plan, see src/types/schemas/event/venue-map.ts.
+  venueMap            Json            @default("{}")
   requiresHotel       Boolean         @default(false)
   requireApproval     Boolean         @default(false)
   scanOnce            Boolean         @default(true)

@@ -103,6 +103,8 @@ const ScheduleItemSchema = z.object({
   startTime: z.string().min(1, "Start time is required"),
   endTime: z.string().optional(),
   location: z.string().optional(),
+  /** Pin on the venue map; `location` keeps its name as text. */
+  locationId: z.string().max(40).optional(),
   description: z.string().optional(),
 }).strict();
 

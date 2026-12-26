@@ -15,31 +15,16 @@ import {
   Typography,
 } from "@mui/material";
 import { Close, OpenInFull } from "@mui/icons-material";
+import { buildAddressOnly, geocodeLocation } from "@/lib/events/geocode";
 import type { SerializedLocation } from "@/types/event";
 
 interface EventLocationMapProps {
   location: SerializedLocation;
 }
 
-interface GeocodeResult {
-  lat: string;
-  lon: string;
-}
-
 function buildDisplayAddress(location: SerializedLocation) {
   return [
     location.name,
-    location.address,
-    `${location.postalCode} ${location.city}`,
-    location.state,
-    location.country,
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-function buildAddressOnly(location: SerializedLocation) {
-  return [
     location.address,
     `${location.postalCode} ${location.city}`,
     location.state,
@@ -89,67 +74,14 @@ export default function EventLocationMap({ location }: EventLocationMapProps) {
       setGeocodeFailed(false);
 
       try {
-        const baseHeaders = {
-          Accept: "application/json",
-        };
-
-        const structuredParams = new URLSearchParams({
-          format: "jsonv2",
-          limit: "1",
-          street: location.address,
-          city: location.city,
-          state: location.state,
-          postalcode: location.postalCode,
-          country: location.country,
-        });
-
-        let response = await fetch(`https://nominatim.openstreetmap.org/search?${structuredParams.toString()}`, {
-          signal: controller.signal,
-          headers: baseHeaders,
-        });
-
-        if (!response.ok) {
-          throw new Error("Failed to geocode location");
-        }
-
-        let data = (await response.json()) as GeocodeResult[];
-        let firstResult = data[0];
-
-        if (!firstResult) {
-          const fallbackParams = new URLSearchParams({
-            format: "jsonv2",
-            limit: "1",
-            q: addressOnly,
-          });
-
-          response = await fetch(`https://nominatim.openstreetmap.org/search?${fallbackParams.toString()}`, {
-            signal: controller.signal,
-            headers: baseHeaders,
-          });
-
-          if (!response.ok) {
-            throw new Error("Failed to geocode location");
-          }
-
-          data = (await response.json()) as GeocodeResult[];
-          firstResult = data[0];
-        }
-
-        if (!firstResult) {
+        const result = await geocodeLocation(location, controller.signal);
+        if (!result) {
           setGeocodeFailed(true);
           setEmbedUrl(null);
           return;
         }
 
-        const lat = Number(firstResult.lat);
-        const lon = Number(firstResult.lon);
-        if (Number.isNaN(lat) || Number.isNaN(lon)) {
-          setGeocodeFailed(true);
-          setEmbedUrl(null);
-          return;
-        }
-
-        setEmbedUrl(buildEmbedUrl(lat, lon));
+        setEmbedUrl(buildEmbedUrl(result.lat, result.lng));
       } catch (error) {
         if (controller.signal.aborted) {
           return;
@@ -167,7 +99,7 @@ export default function EventLocationMap({ location }: EventLocationMapProps) {
     void geocode();
 
     return () => controller.abort();
-  }, [addressOnly, location.address, location.city, location.country, location.postalCode, location.state]);
+  }, [location]);
 
   return (
     <Stack spacing={2} mt={3}>

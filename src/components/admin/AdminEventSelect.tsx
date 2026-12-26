@@ -32,7 +32,7 @@ function AdminEventSelectContent() {
       {events.map(event => <MenuItem key={event.id} value={String(event.id)}>{event.name}</MenuItem>)}
     </TextField>
     {selectedId && events.some(event => String(event.id) === selectedId) && <Stack component="nav" aria-label="Event tools" direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1.5 }}>
-      {[["", "Event settings"], ["/page-designer", "Page designer"], ["/applications", "Application forms"], ["/check-in", "Check-in"], ["/badges", "Badges"], ["/community", "Community"], ["/rooms", "Rooms"], ["/communications", "Communications"]].map(([suffix, label]) => {
+      {[["", "Event settings"], ["/page-designer", "Page designer"], ["/venue-map", "Venue map"], ["/applications", "Application forms"], ["/check-in", "Check-in"], ["/badges", "Badges"], ["/community", "Community"], ["/rooms", "Rooms"], ["/communications", "Communications"]].map(([suffix, label]) => {
         const href = `/admin/events/${selectedId}${suffix}`;
         const current = pathname === href;
         return <Button key={label} href={href} size="small" variant={current ? "contained" : "outlined"} aria-current={current ? "page" : undefined}>{label}</Button>;

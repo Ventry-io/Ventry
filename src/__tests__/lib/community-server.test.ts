@@ -4,6 +4,7 @@ import { PostStatus, CommunityPostType } from "@/generated/prisma";
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
     user: { findMany: vi.fn() },
+    event: { findUnique: vi.fn() },
   },
 }));
 
@@ -13,7 +14,7 @@ vi.mock("@/lib/user/profilePicture", () => ({
 
 import { prisma } from "@/lib/prisma/prisma";
 import { refreshSignedUrls } from "@/lib/user/profilePicture";
-import { buildMentionMapForPosts, refreshCommunityPostsProfilePictures, serializeCommunityPost } from "@/lib/community/server";
+import { buildMentionMapForPosts, loadCommunityEvent, refreshCommunityPostsProfilePictures, serializeCommunityPost } from "@/lib/community/server";
 import type { CommunityPostWithInclude } from "@/lib/community/server";
 
 type P = { user: { findMany: ReturnType<typeof vi.fn> } };
@@ -146,6 +147,14 @@ describe("serializeCommunityPost — mention pass-through to preloaded comments"
     expect(result.comments[0].mentionedUsers).toEqual([{ id: "u-alice", name: "Alice", username: "alice" }]);
   });
 
+  it("shows the Organizer badge only for this event's organizers, never for a global isAdmin author", () => {
+    const post = makePost([{ mentionedUserIds: [] }]);
+    (post.author as unknown as { isAdmin: boolean }).isAdmin = true;
+
+    expect(serializeCommunityPost(post, null).author.isAdmin).toBe(false);
+    expect(serializeCommunityPost(post, null, undefined, new Set([post.author.id])).author.isAdmin).toBe(true);
+  });
+
   it("includes commentCount from _count.comments", () => {
     const post = makePost([{ mentionedUserIds: [] }, { mentionedUserIds: [] }]);
 
@@ -178,5 +187,12 @@ describe("serializeCommunityPost — mention pass-through to preloaded comments"
     expect(mockedRefreshSignedUrls).toHaveBeenCalledWith([stalePicture]);
     expect(serializeCommunityPost(post, null).author.imageUrl).toBe("https://cdn.example.com/refreshed");
     expect(serializeCommunityPost(post, null).comments[0].author.imageUrl).toBe("https://cdn.example.com/refreshed");
+  });
+});
+
+describe("loadCommunityEvent", () => {
+  it("only loads published events, so drafts have no community", async () => {
+    await loadCommunityEvent(7);
+    expect(prisma.event.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, status: "PUBLISHED" } }));
   });
 });

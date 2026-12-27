@@ -1,0 +1,14 @@
+version: v1.25.0
+ignore:
+  SNYK-JS-NODEFETCH-23982455:
+    - '*':
+        reason: No upstream fix. grammy@1.48.0 is latest; low severity, server-side Telegram client only.
+        expires: 2027-02-16T00:00:00.000Z
+  SNYK-JS-PGPROTOCOL-23400642:
+    - '*':
+        reason: No upstream fix. pg-protocol@1.16.1 is latest; pg used only for health check, DB access goes through Prisma.
+        expires: 2027-02-16T00:00:00.000Z
+exclude:
+  code:
+    - "**/*.test.ts"
+    - "**/*.test.tsx"

@@ -88,7 +88,8 @@ export default function SupportTicketPanel({ eventId, registrationId }: SupportT
   };
 
   return (
-    <Paper elevation={2} sx={{ p: 3 }}>
+    // biome-ignore lint/correctness/useUniqueElementIds: fixed anchor target for notification links
+    <Paper id="support" elevation={2} sx={{ p: 3, scrollMarginTop: 96 }}>
       <Typography variant="h6" fontWeight="bold" gutterBottom>
         Event Support
       </Typography>

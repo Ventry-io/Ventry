@@ -42,3 +42,13 @@ export async function renderComponentToHTML<T extends Record<string, unknown> = 
  */
 export type ComponentProps<T extends ComponentType<unknown>> = 
   T extends ComponentType<infer P> ? P : never;
+
+/** Escape untrusted text for HTML bodies and quoted attributes. Use for every value in a hand-built HTML string. */
+export function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}

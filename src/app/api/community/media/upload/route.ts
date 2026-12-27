@@ -1,3 +1,4 @@
+import { uploadTooLarge } from "@/lib/helpers/body-size";
 import { type NextRequest, NextResponse } from "next/server";
 import sharp from "sharp";
 import {
@@ -8,7 +9,7 @@ import {
   loadCommunityEvent,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
-import { getSignedUrl, uploadCommunityImage } from "@/lib/supabase";
+import { COMMUNITY_IMAGE_URL_TTL, getSignedUrl, uploadCommunityImage } from "@/lib/supabase";
 
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 
@@ -28,6 +29,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    if (uploadTooLarge(req.headers, MAX_UPLOAD_BYTES)) {
+      return NextResponse.json({ error: "Image must be 6MB or smaller" }, { status: 413 });
+    }
     const formData = await req.formData();
     const eventId = Number(formData.get("eventId"));
     const file = formData.get("file") as File | null;
@@ -63,10 +67,11 @@ export async function POST(req: NextRequest) {
     let fileName: string;
 
     if (file.type === "image/gif") {
-      processedBuffer = bytes;
+      // Re-encode so only a real GIF (no trailing payload, no metadata) is stored.
+      processedBuffer = await sharp(bytes, { animated: true, limitInputPixels: 40_000_000 }).gif().toBuffer();
       fileName = `community-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.gif`;
     } else {
-      processedBuffer = await sharp(bytes)
+      processedBuffer = await sharp(bytes, { limitInputPixels: 40_000_000 })
         .rotate()
         .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
         .toFormat("jpeg", { quality: 82 })
@@ -75,7 +80,7 @@ export async function POST(req: NextRequest) {
     }
 
     const uploadResult = await uploadCommunityImage(processedBuffer, event.id, actor.id, fileName, file.type === "image/gif" ? "image/gif" : "image/jpeg");
-    const signedUrlData = await getSignedUrl(uploadResult.path, 365 * 24 * 60 * 60);
+    const signedUrlData = await getSignedUrl(uploadResult.path, COMMUNITY_IMAGE_URL_TTL);
 
     return NextResponse.json(
       {

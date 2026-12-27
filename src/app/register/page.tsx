@@ -2,6 +2,7 @@ import { Box, Container, Paper, Typography } from "@mui/material";
 import { Suspense } from "react";
 import PageLoadingState from "@/components/common/PageLoadingState";
 import RegisterWizard from "@/components/auth/RegisterWizard";
+import { telegramLoginEnabled } from "@/lib/auth/telegram-login";
 
 export default function RegisterPage({
   searchParams,
@@ -47,12 +48,16 @@ async function RegisterPageContent({
             variant="h4"
             fontWeight={700}
             align="center"
-            sx={{ mb: 4 }}
+            sx={{ mb: 1 }}
           >
             Create your account
           </Typography>
 
-          <RegisterWizard callbackUrl={callbackUrl} />
+          <Typography color="text.secondary" align="center" sx={{ mb: 4 }}>
+            Start exploring in two steps. Add event details when you need them.
+          </Typography>
+
+          <RegisterWizard callbackUrl={callbackUrl} telegramSignUp={telegramLoginEnabled()} />
         </Paper>
       </Box>
     </Container>

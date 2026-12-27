@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth } from "@/lib/auth/admin";
@@ -7,15 +8,23 @@ import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
 import { createNotification } from "@/lib/notifications";
 import OrgInvitationMail from "@/components/emails/OrgInvitationMail";
+import { crewAssignmentSchema } from "@/types/schemas/crew";
 
 function getAppBaseUrl() {
   return process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
 }
 
 const createInvitationSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
+  ...crewAssignmentSchema.shape,
+  eventId: z.number().int().positive().nullable().default(null),
+  departmentId: z.string().min(1).nullable().default(null),
+  role: z.string().trim().max(80).nullable().default(null),
   permissions: z.array(z.nativeEnum(AdminOrgPermission)).default([]),
-});
+}).strict().refine(
+  (value) => value.eventId || (!value.departmentId && !value.role),
+  { message: "Department and role require an event", path: ["eventId"] },
+);
 
 export async function GET(
   req: NextRequest,
@@ -41,9 +50,16 @@ export async function GET(
     where: { organizationId: orgId },
     select: {
       id: true,
-      token: true,
+      // The token is the invite link: only the owner who can resend it gets it (#179).
+      token: org.ownerId === auth.adminId,
       invitedEmail: true,
       permissions: true,
+      accessLevel: true,
+      eventId: true,
+      departmentId: true,
+      role: true,
+      department: { select: { name: true } },
+      event: { select: { name: true } },
       status: true,
       expiresAt: true,
       createdAt: true,
@@ -104,6 +120,7 @@ export async function POST(
       organizationId: orgId,
       invitedEmail: body.email,
       status: AdminInvitationStatus.PENDING,
+      expiresAt: { gt: new Date() },
     },
   });
   if (existingInvite) {
@@ -122,15 +139,37 @@ export async function POST(
     );
   }
 
+  if (
+    body.eventId &&
+    !(await prisma.event.findFirst({ where: { id: body.eventId, organizationId: orgId } }))
+  ) {
+    return NextResponse.json({ error: "Event does not belong to this organization" }, { status: 400 });
+  }
+
+  if (body.departmentId) {
+    const department = await prisma.crewDepartment.findFirst({
+      where: { id: body.departmentId, organizationId: orgId },
+    });
+    if (!department || (department.eventId && department.eventId !== body.eventId)) {
+      return NextResponse.json({ error: "Department does not belong to this event" }, { status: 400 });
+    }
+  }
+
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
 
   const invitation = await prisma.adminInvitation.create({
     data: {
+      // Capability link (rule 7): 256-bit random, not the guessable cuid() default.
+      token: randomBytes(32).toString("base64url"),
       organizationId: orgId,
       invitedEmail: body.email,
       invitedAdminId: invitedUser.adminProfile.id,
       invitedByAdminId: auth.adminId,
       permissions: body.permissions,
+      accessLevel: body.accessLevel,
+      eventId: body.eventId,
+      departmentId: body.departmentId,
+      role: body.role,
       expiresAt,
     },
   });
@@ -143,6 +182,7 @@ export async function POST(
     day: "numeric",
   });
 
+  let emailSent = false;
   try {
     const html = await renderComponentToHTML(OrgInvitationMail, {
       orgName: org.name,
@@ -152,6 +192,7 @@ export async function POST(
       expiresAt: expiresAtFormatted,
     });
     await sendMail(body.email, `You've been invited to join ${org.name} on Ventry`, html);
+    emailSent = true;
   } catch (err) {
     console.error("Failed to send invitation email:", err);
   }
@@ -168,5 +209,5 @@ export async function POST(
     console.error("Failed to send invitation notification:", err);
   }
 
-  return NextResponse.json({ invitation }, { status: 201 });
+  return NextResponse.json({ invitation, emailSent }, { status: 201 });
 }

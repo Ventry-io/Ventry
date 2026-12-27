@@ -79,13 +79,13 @@ describe("App Router: /api/user/profile-picture", () => {
   });
 
   describe("GET", () => {
-    it("returns 400 when userId is missing", async () => {
-      const response = await profilePictureRoute.GET(
-        new NextRequest("http://localhost/api/user/profile-picture"),
-      );
+    it("requires a session and never lists another user's pictures (#179)", async () => {
+      mockedGetUserIdFromRequest.mockResolvedValue(null);
+      expect((await profilePictureRoute.GET(new NextRequest("http://localhost/api/user/profile-picture?userId=user-1"))).status).toBe(401);
 
-      expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ error: "Missing userId parameter" });
+      mockedGetUserIdFromRequest.mockResolvedValue("user-2");
+      expect((await profilePictureRoute.GET(new NextRequest("http://localhost/api/user/profile-picture?userId=user-1"))).status).toBe(403);
+      expect(mockedFindUser).not.toHaveBeenCalled();
     });
 
     it("refreshes expired signed URLs before returning pictures", async () => {
@@ -118,6 +118,7 @@ describe("App Router: /api/user/profile-picture", () => {
         profilePictures[1],
       ];
 
+      mockedGetUserIdFromRequest.mockResolvedValue("user-1");
       mockedFindUser.mockResolvedValue({
         profilePictures,
       });
@@ -168,6 +169,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") {
@@ -228,6 +230,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") return mockFile;
@@ -259,6 +262,7 @@ describe("App Router: /api/user/profile-picture", () => {
       } as unknown as File;
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockResolvedValue({
           get: vi.fn((key: string) => {
             if (key === "file") {
@@ -286,6 +290,7 @@ describe("App Router: /api/user/profile-picture", () => {
       mockedGetUserIdFromRequest.mockResolvedValue("user-1");
 
       const request = {
+        headers: new Headers({ "content-length": "2048" }),
         formData: vi.fn().mockRejectedValue(new Error("Body exceeded size limit")),
       } as unknown as NextRequest;
 
@@ -359,6 +364,13 @@ describe("App Router: /api/user/profile-picture", () => {
         userId: "user-1",
         id: "pic-1",
       });
+    });
+
+    it("413s a body without a declared length before buffering it", async () => {
+      const formData = vi.fn();
+      const response = await profilePictureRoute.POST({ headers: new Headers(), formData } as unknown as NextRequest);
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(formData).not.toHaveBeenCalled();
     });
   });
 });

@@ -5,10 +5,10 @@ import { PostStatus } from "@/generated/prisma";
 
 vi.mock("@/lib/prisma/prisma", () => ({
   prisma: {
-    communityPost: { findUnique: vi.fn() },
+    communityPost: { findUnique: vi.fn(), count: vi.fn(async () => 0) },
     event: { findUnique: vi.fn() },
     user: { findUnique: vi.fn(), findMany: vi.fn() },
-    communityComment: { findMany: vi.fn(), create: vi.fn() },
+    communityComment: { findMany: vi.fn(), create: vi.fn(), count: vi.fn(async () => 0) },
     registration: { findFirst: vi.fn() },
   },
 }));
@@ -274,6 +274,25 @@ describe("POST /api/community/posts/[postId]/comments", () => {
     );
   });
 
+  it("only lets mentions reach participants of this event", async () => {
+    p.user.findMany.mockResolvedValue([]);
+    p.communityComment.create.mockResolvedValue({ ...mockCommentRow, mentionedUserIds: [] });
+
+    await POST(req(`http://localhost/comments`, "POST", { content: "Hey @[[stranger]]" }), PARAMS);
+
+    expect(p.user.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({
+      id: { in: ["stranger"] },
+      OR: expect.arrayContaining([{ registrations: { some: { eventId: EVENT_ID, status: { not: "CANCELLED" } } } }]),
+    }));
+  });
+
+  it("429s an author who floods the community", async () => {
+    (prisma as unknown as { communityComment: { count: ReturnType<typeof vi.fn> } }).communityComment.count.mockResolvedValueOnce(30);
+    const res = await POST(req(`http://localhost/comments`, "POST", { content: "spam" }), PARAMS);
+    expect(res.status).toBe(429);
+    expect(p.communityComment.create).not.toHaveBeenCalled();
+  });
+
   it("resolves a plain @username (not picked from the suggestion dropdown) into a stable id token", async () => {
     const mentioned = { id: "user-john", name: "John Doe", username: "john-doe" };
     // 1st findMany: resolve plain "@john-doe" text -> user. 2nd: verify the
@@ -345,6 +364,23 @@ describe("POST /api/community/posts/[postId]/comments", () => {
     );
   });
 
+  it("drops client-sent mention ids that are not real users and caps the list", async () => {
+    p.user.findMany.mockResolvedValue([]);
+    p.communityComment.create.mockResolvedValue({ ...mockCommentRow, mentionedUserIds: [] });
+
+    const forged = await POST(req(`http://localhost/comments`, "POST", { content: "hi", mentionedUserIds: ["ghost"] }), PARAMS);
+    expect(forged.status).toBe(201);
+    expect(p.communityComment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mentionedUserIds: [] }) }),
+    );
+
+    const spam = await POST(
+      req(`http://localhost/comments`, "POST", { content: "hi", mentionedUserIds: Array.from({ length: 21 }, (_, i) => `u${i}`) }),
+      PARAMS,
+    );
+    expect(spam.status).toBe(422);
+  });
+
   it("stores comment as PENDING when communityModerated + communityModerateComments", async () => {
     p.event.findUnique.mockResolvedValue({ ...mockEvent, communityModerated: true, communityModerateComments: true });
     p.communityComment.create.mockResolvedValue({ ...mockCommentRow, status: PostStatus.PENDING, mentionedUserIds: [] });
@@ -375,5 +411,14 @@ describe("POST /api/community/posts/[postId]/comments", () => {
 
     const res = await POST(req(`http://localhost/comments`, "POST", { content: "hi" }), PARAMS);
     expect(res.status).toBe(404);
+  });
+
+  it("hides pending and rejected posts from readers and commenters", async () => {
+    for (const status of [PostStatus.PENDING, PostStatus.REJECTED]) {
+      p.communityPost.findUnique.mockResolvedValue({ id: POST_ID, eventId: EVENT_ID, status, authorId: "someone" });
+      expect((await GET(req(`http://localhost/comments`), PARAMS)).status).toBe(404);
+      expect((await POST(req(`http://localhost/comments`, "POST", { content: "hi" }), PARAMS)).status).toBe(404);
+    }
+    expect(p.communityComment.create).not.toHaveBeenCalled();
   });
 });

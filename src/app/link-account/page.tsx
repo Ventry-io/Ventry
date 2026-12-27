@@ -1,3 +1,4 @@
+import { getCallbackPath } from "@/lib/auth/callback";
 import { getSession } from "@/lib/auth/session";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma/prisma";
@@ -22,7 +23,9 @@ async function LinkAccountPageContent({
 }: {
   searchParams: Promise<{ callbackUrl?: string }>;
 }) {
-  const { callbackUrl } = await searchParams;
+  const raw = (await searchParams).callbackUrl;
+  // Same-origin path only: the client redirects to it with window.location.href.
+  const callbackUrl = raw ? getCallbackPath(raw) : undefined;
   // Require authentication
   const session = await getSession();
   

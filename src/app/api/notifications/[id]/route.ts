@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
+import { publishNotificationEvent } from "@/lib/notifications-live";
 
 export async function DELETE(
   _req: NextRequest,
@@ -13,16 +14,14 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const notification = await prisma.notification.findFirst({
+  const { count } = await prisma.notification.deleteMany({
     where: { id, userId: session.user.id },
-    select: { id: true },
   });
 
-  if (!notification) {
+  if (count === 0) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  await prisma.notification.delete({ where: { id } });
-
+  await publishNotificationEvent(session.user.id);
   return NextResponse.json({ deleted: true });
 }

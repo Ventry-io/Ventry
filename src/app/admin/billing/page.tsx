@@ -4,18 +4,31 @@ import Typography from "@mui/material/Typography";
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Divider from "@mui/material/Divider";
-import { AttachMoney, TrendingUp, Cancel, HourglassEmpty } from "@mui/icons-material";
-import StatCard from "@/components/admin/StatCard/StatCard";
+import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
+import StatCard, { StatRow } from "@/components/admin/StatCard/StatCard";
 import { checkAdminAuth } from "@/lib/auth/admin";
 import { redirect } from "next/navigation";
+import { centsToEuros } from "@/lib/money";
 import { getBillingData } from "./billing-data";
+import { BRAND_NAME } from "@/lib/brand";
 import RecentPaymentsTable from "./RecentPaymentsTable";
 
-const fmt = (amount: number) =>
-    `€\u202f${amount.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = (cents: number) =>
+    `€\u202f${centsToEuros(cents).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-async function BillingContent({ adminId, orgScope }: { adminId: string; orgScope?: string }) {
-    const data = await getBillingData(adminId, orgScope);
+async function BillingContent({ adminId, orgScope, eventId }: { adminId: string; orgScope?: string; eventId: string }) {
+    const data = await getBillingData(adminId, orgScope, eventId);
+    if (!data) {
+        return (
+            <Grid size={12}>
+                <Alert severity="info">
+                    <AlertTitle>Finance access required</AlertTitle>
+                    You don’t have access to this organization’s finances. Ask the organization owner to grant you the Finances permission.
+                </Alert>
+            </Grid>
+        );
+    }
     const paymentRows = data.recentPayments.map((p) => ({
         id: p.id,
         createdAt: p.createdAt,
@@ -23,80 +36,70 @@ async function BillingContent({ adminId, orgScope }: { adminId: string; orgScope
         userEmail: p.user.email,
         eventName: p.registration.event.name,
         ownerName: p.registration.event.organization?.name ?? p.registration.event.owner?.user.name ?? "—",
-        amount: p.amount,
+        amount: centsToEuros(p.amountCents),
         currency: p.currency.toUpperCase(),
         paymentStatus: p.paymentStatus,
     }));
 
     return (
         <>
+            {data.hasRestrictedOrganizations && (
+                <Grid size={12}>
+                    <Alert severity="info">
+                        Some organization finances are hidden because you don’t have the Finances permission.
+                        Totals below include only events whose finances you can access. Ask the organization owner for access.
+                    </Alert>
+                </Grid>
+            )}
             {/* Summary cards */}
             <Grid size={12}>
                 <Typography variant="h6" fontWeight={600} color="text.secondary">Overview</Typography>
-                <Divider sx={{ mt: 0.5, mb: 2 }} />
             </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Gross Revenue"
-                    value={fmt(data.completed.sum)}
-                    sub={`${data.completed.count} completed payments`}
-                    Icon={TrendingUp}
-                    color="success.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Est. Stripe Fees"
-                    value={fmt(data.stripeFees)}
-                    sub="1.5% + €0.25 / txn (approx.)"
-                    Icon={AttachMoney}
-                    color="warning.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Platform Fee"
-                    value={fmt(data.platformFees)}
-                    sub="Ventry's own cut"
-                    Icon={AttachMoney}
-                    color="warning.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Net Revenue"
-                    value={fmt(data.netRevenue)}
-                    sub="After estimated fees"
-                    Icon={AttachMoney}
-                    color="primary.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Pending"
-                    value={fmt(data.pending.sum)}
-                    sub={`${data.pending.count} payments`}
-                    Icon={HourglassEmpty}
-                    color="info.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Failed"
-                    value={fmt(data.failed.sum)}
-                    sub={`${data.failed.count} payments`}
-                    Icon={Cancel}
-                    color="error.main"
-                />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                <StatCard
-                    label="Refunded"
-                    value={fmt(data.refunded.sum)}
-                    sub={`${data.refunded.count} payments`}
-                    Icon={Cancel}
-                    color="text.secondary"
-                />
+            <Grid size={12}>
+                <StatRow>
+                    <StatCard
+                        label="Gross Revenue"
+                        value={fmt(data.completed.sumCents)}
+                        sub={`${data.completed.count} completed payments`}
+                        color="success.main"
+                    />
+                    <StatCard
+                        label="Est. Stripe Fees"
+                        value={fmt(data.stripeFeesCents)}
+                        sub="1.5% + €0.25 / txn (approx.)"
+                        color="warning.main"
+                    />
+                    <StatCard
+                        label="Platform Fee"
+                        value={fmt(data.platformFeesCents)}
+                        sub={`${BRAND_NAME}'s own cut`}
+                        color="warning.main"
+                    />
+                    <StatCard
+                        label="Net Revenue"
+                        value={fmt(data.netRevenueCents)}
+                        sub="After estimated fees"
+                        color="primary.main"
+                    />
+                    <StatCard
+                        label="Pending"
+                        value={fmt(data.pending.sumCents)}
+                        sub={`${data.pending.count} payments`}
+                        color="info.main"
+                    />
+                    <StatCard
+                        label="Failed"
+                        value={fmt(data.failed.sumCents)}
+                        sub={`${data.failed.count} payments`}
+                        color="error.main"
+                    />
+                    <StatCard
+                        label="Refunded"
+                        value={fmt(data.refunded.sumCents)}
+                        sub={`${data.refunded.count} payments`}
+                        color="text.secondary"
+                    />
+                </StatRow>
             </Grid>
 
             {/* Recent payments table */}
@@ -113,14 +116,15 @@ async function BillingContent({ adminId, orgScope }: { adminId: string; orgScope
     );
 }
 
-type Props = { searchParams: Promise<{ orgFilter?: string }> };
+type Props = { searchParams: Promise<{ orgFilter?: string; eventId?: string }> };
 
 export default async function AdminBillingPage({ searchParams }: Props) {
     const auth = await checkAdminAuth();
     if (!auth.authorized) redirect("/login");
     if (!auth.adminId) redirect("/unauthorized");
 
-    const { orgFilter } = await searchParams;
+    const { orgFilter, eventId } = await searchParams;
+    if (!eventId) redirect("/admin/events");
 
     return (
         <Box>
@@ -136,7 +140,7 @@ export default async function AdminBillingPage({ searchParams }: Props) {
                         </Grid>
                     ))}
                 >
-                    <BillingContent adminId={auth.adminId} orgScope={orgFilter} />
+                    <BillingContent key={eventId} eventId={eventId} adminId={auth.adminId} orgScope={orgFilter} />
                 </Suspense>
             </Grid>
         </Box>

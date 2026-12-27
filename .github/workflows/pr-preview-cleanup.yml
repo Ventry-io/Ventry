@@ -1,0 +1,102 @@
+name: PR Preview Cleanup
+
+# Removes a PR's preview when the PR is closed (merged or not), and once a day removes previews and images of
+# PRs that are no longer open (missed events, interrupted jobs). See docs/pr-previews.md.
+
+on:
+  workflow_run:
+    workflows: [Move merged dev issues to Testing]
+    types: [completed]
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  resolve:
+    if: vars.PREVIEW_DEPLOY_HOST != '' && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.closed.outputs.pr }}
+    steps:
+      - name: Verify closed dev PR before cancelling its deployment
+        id: closed
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          # Fork runs can have an empty pull_requests array. Treat the run name as untrusted.
+          [[ "$TITLE" =~ ^Closed\ dev\ PR\ ([1-9][0-9]*)$ ]] || exit 1
+          pr="${BASH_REMATCH[1]}"
+          state="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.state, .base.ref] | join(" ")')"
+          if [[ "$state" == "closed dev" ]]; then
+            echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          fi
+
+  cleanup:
+    needs: resolve
+    if: github.event_name != 'workflow_run' || needs.resolve.outputs.pr != ''
+    runs-on: ubuntu-latest
+    # No reviewers (cleanup must not wait), but "main" as the only deployment branch. Its SSH key can only destroy/reconcile.
+    environment:
+      name: preview-cleanup
+      deployment: false
+    # Same group as deploy-preview: closing a PR cancels a deploy that is still waiting or running for it.
+    concurrency:
+      group: ${{ github.event_name == 'workflow_run' && format('pr-preview-{0}', needs.resolve.outputs.pr) || 'pr-preview-reconcile' }}
+      cancel-in-progress: ${{ github.event_name == 'workflow_run' }}
+    permissions:
+      contents: read
+      deployments: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ needs.resolve.outputs.pr }}
+      TARGET: ${{ vars.PREVIEW_DEPLOY_USER }}@${{ vars.PREVIEW_DEPLOY_HOST }}
+      REPOSITORY: ${{ vars.PREVIEW_IMAGE_REPOSITORY || 'ventry-preview/app' }}
+      HARBOR_REGISTRY: ${{ secrets.HARBOR_REGISTRY }}
+      HARBOR_USER: ${{ secrets.PREVIEW_HARBOR_USER }}
+      HARBOR_PASSWORD: ${{ secrets.PREVIEW_HARBOR_PASSWORD }}
+
+    steps:
+      - name: Check out cleanup scripts (default branch)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.PREVIEW_CLEANUP_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.PREVIEW_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/preview_cleanup
+          chmod 600 ~/.ssh/preview_cleanup
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Remove the closed PR's preview
+        if: github.event_name == 'workflow_run'
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "unexpected PR number" >&2; exit 1; }
+          ssh -i ~/.ssh/preview_cleanup -o IdentitiesOnly=yes -o BatchMode=yes "$TARGET" "destroy $PR"
+          node .github/scripts/harbor-preview-prune.mjs "$REPOSITORY" --pr "$PR" --keep 0
+          for id in $(gh api "repos/$REPO/deployments?environment=preview&task=preview:pr-$PR&per_page=100" --jq '.[].id'); do
+            gh api -X POST "repos/$REPO/deployments/$id/statuses" -f state=inactive -f description="PR closed; preview removed" >/dev/null
+          done
+
+      - name: Reconcile previews with open PRs
+        if: github.event_name != 'workflow_run'
+        run: |
+          set -o pipefail
+          # Fails the job (and destroys nothing) if the API call fails.
+          open="$(gh api --paginate "repos/$REPO/pulls?state=open&base=dev&per_page=100" --jq '.[].number' | sort -n)"
+          echo "Open dev PRs: ${open:-none}"
+          ssh -i ~/.ssh/preview_cleanup -o IdentitiesOnly=yes -o BatchMode=yes "$TARGET" "reconcile $(paste -sd' ' <<<"$open")"
+          node .github/scripts/harbor-preview-prune.mjs "$REPOSITORY" --open "$(paste -sd, <<<"$open")"

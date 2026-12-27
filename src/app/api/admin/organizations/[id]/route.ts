@@ -25,7 +25,8 @@ export async function GET(
     include: {
       members: {
         include: {
-          admin: { include: { user: { select: { id: true, name: true, email: true, image: true } } } },
+          // select, not include: members must not see each other's stripeConnectId / internal notes.
+          admin: { select: { id: true, type: true, userId: true, user: { select: { id: true, name: true, email: true, image: true } } } },
         },
       },
       _count: { select: { events: true, invitations: true } },

@@ -10,11 +10,13 @@ export interface SerializedLocation {
 export interface SerializedProduct {
   id: string;
   name: string;
-  price: number;
+  priceCents: number;
   description: string | null;
   type?: 'TICKET' | 'ACCOMMODATION' | 'ADDON';
   capacity?: number | null;
   soldCount?: number;
+  minOccupants?: number;
+  maxOccupants?: number;
 }
 
 export type SerializedStayFeeMode = 'AUTO' | 'CUSTOM';
@@ -60,6 +62,7 @@ export interface SerializedScheduleItem {
   startTime: string;
   endTime?: string;
   location?: string;
+  locationId?: string;
   description?: string;
 }
 
@@ -71,6 +74,7 @@ export interface SerializedEvent {
   endDate: string;
   imageUrl: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  organizationId?: string | null;
   scanOnce?: boolean;
   communityEnabled?: boolean;
   communityOpenAfterEnd?: boolean;
@@ -78,6 +82,8 @@ export interface SerializedEvent {
   communityAttendeesOnly?: boolean;
   stayPolicy: SerializedStayPolicy;
   schedule: SerializedScheduleItem[];
+  pageDesign?: unknown;
+  venueMap?: unknown;
   location?: SerializedLocation | null;
   products: SerializedProduct[];
   _count?: {

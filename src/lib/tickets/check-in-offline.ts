@@ -20,6 +20,7 @@ export type CheckInSnapshotRegistration = {
     name: string;
     type: "TICKET" | "ACCOMMODATION" | "ADDON";
   }>;
+  qrToken: string;
   eligible: boolean;
   eligibilityReason: string | null;
 };
@@ -40,6 +41,7 @@ export type PendingCheckInOperation = {
   eventId: number;
   ticketId: number;
   scannedAt: string;
+  qrToken?: string;
 };
 
 function openDb(): Promise<IDBDatabase> {

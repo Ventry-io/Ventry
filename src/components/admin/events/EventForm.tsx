@@ -27,9 +27,12 @@ import {
 import { Delete, Add, Save, CloudUpload, Error as ErrorIcon } from "@mui/icons-material";
 import { adminCreateEventSchema, type AdminCreateEventInput } from "@/types/schemas/event/admin";
 import type { Product as EventProduct } from "@/types/schemas/event/base";
+import { centsToEuros, eurosToCents } from "@/lib/money";
 import ImageCropper from "@/components/profile/ImageCropper";
 import Image from "next/image";
-import ScheduleCalendarBuilder, { type ScheduleItem } from "./ScheduleCalendarBuilder";
+import { normalizeVenueMap, venuePlaces } from "@/types/schemas/event/venue-map";
+import type { ScheduleItem } from "@/lib/events/schedule";
+import ScheduleCalendarBuilder from "./ScheduleCalendarBuilder";
 import { SortableProductItem } from "./SortableProductItem";
 import {
   cloneHotelStayPolicy,
@@ -63,6 +66,7 @@ export interface InitialData {
   products?: unknown[];
   customFields?: unknown[];
   schedule?: unknown[];
+  venueMap?: unknown;
 }
 
 interface EventFormProps {
@@ -77,6 +81,8 @@ type ProductDraft = {
   description: string;
   price: number;
   capacity: number | null;
+  minOccupants: number;
+  maxOccupants: number;
 };
 
 type EventFormProduct = EventProduct & { id: string };
@@ -102,6 +108,8 @@ function createProductDraft(prefix: string): ProductDraft {
     description: "",
     price: 0,
     capacity: null,
+    minOccupants: 1,
+    maxOccupants: 1,
   };
 }
 
@@ -112,6 +120,8 @@ function toProductDraft(product: EventFormProduct): ProductDraft {
     description: product.description || "",
     price: Number(product.price || 0),
     capacity: product.capacity ?? null,
+    minOccupants: Number(product.minOccupants ?? 1),
+    maxOccupants: Number(product.maxOccupants ?? 1),
   };
 }
 
@@ -146,7 +156,7 @@ function toSerializedProducts(products: EventFormProduct[]): SerializedProduct[]
   return products.map(product => ({
     id: product.id || createDraftId("product"),
     name: product.name,
-    price: Number(product.price || 0),
+    priceCents: eurosToCents(Number(product.price || 0)),
     description: product.description || null,
     type: product.type,
     capacity: product.capacity ?? null,
@@ -185,8 +195,10 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const initialProducts: EventFormProduct[] = ((initialData?.products as EventProduct[]) || []).map(product => ({
+  const storedProducts = (initialData?.products as (EventProduct & { priceCents: number })[]) || [];
+  const initialProducts: EventFormProduct[] = storedProducts.map(product => ({
     ...product,
+    price: centsToEuros(product.priceCents),
     id: product.id || createDraftId("product"),
   }));
   const initialSerializedProducts = toSerializedProducts(initialProducts);
@@ -241,10 +253,11 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
     },
   });
 
+  const [advanced, setAdvanced] = useState(!!initialData?.id);
   const [ticketProducts, setTicketProducts] = useState<ProductDraft[]>(
     initialProducts.filter(product => product.type === "TICKET").map(toProductDraft).length > 0
       ? initialProducts.filter(product => product.type === "TICKET").map(toProductDraft)
-      : [createProductDraft("ticket")],
+      : [],
   );
   const [addonProducts, setAddonProducts] = useState<ProductDraft[]>(
     initialProducts.filter(product => product.type === "ADDON").map(toProductDraft),
@@ -349,6 +362,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
     try {
       const formData = new FormData();
       formData.append("file", croppedBlob);
+      if (initialData?.id) formData.append("eventId", String(initialData.id));
 
       const response = await fetch("/api/admin/media/upload", {
         method: "POST",
@@ -546,6 +560,13 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
           };
         }
 
+        if (field === "minOccupants" || field === "maxOccupants") {
+          return {
+            ...roomType,
+            [field]: Math.max(1, Number(value || 1)),
+          };
+        }
+
         return {
           ...roomType,
           [field]: value,
@@ -613,6 +634,8 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
         price: roomType.price,
         type: "ACCOMMODATION" as const,
         capacity: roomType.capacity,
+        minOccupants: roomType.minOccupants,
+        maxOccupants: roomType.maxOccupants,
         order: orderCursor++,
       })),
     );
@@ -639,11 +662,6 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
   const onFormSubmit = async (formValues: AdminCreateEventInput) => {
     try {
       setError(null);
-
-      if (ticketProducts.length === 0) {
-        setError("Add at least one ticket type before saving the event.");
-        return;
-      }
 
       if ((mainLocationIsAccommodation || allowOverflowHotels) && hotels.length === 0) {
         setError("Add at least one hotel when accommodation is enabled.");
@@ -880,7 +898,12 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
   );
 
   return (
-    <Box component="form" onSubmit={event => { void handleSubmit(onFormSubmit)(event); }}>
+    <Box component="form" onSubmit={event => { void handleSubmit(onFormSubmit, invalid => {
+      setError("Please correct the highlighted fields before saving.");
+      const tab = invalid.location ? 1 : invalid.customFields ? 3 : invalid.schedule ? 4 : 0;
+      if (tab === 3 || tab === 4) setAdvanced(true);
+      setTabValue(tab);
+    })(event); }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">{initialData?.id ? "Edit Event" : "Create New Event"}</Typography>
         <Button
@@ -901,8 +924,10 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
         </Alert>
       )}
 
+      <FormControlLabel control={<Switch checked={advanced} onChange={event => { setAdvanced(event.target.checked); setTabValue(0); }} />} label="Advanced settings, tickets and additional features" />
+      {!advanced && <Alert severity="info" sx={{ mb: 2 }}>Create a simple event with basic details and a location. No ticket, price or payment provider is required.</Alert>}
       <Paper sx={{ mb: 3 }}>
-        <Tabs value={tabValue} onChange={handleTabChange} variant="fullWidth">
+        <Tabs value={tabValue} onChange={handleTabChange} variant="scrollable" scrollButtons="auto">
           <Tab
             label={
               <Stack direction="row" alignItems="center" gap={1}>
@@ -919,7 +944,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
               </Stack>
             }
           />
-          <Tab
+          <Tab sx={{ display: advanced ? undefined : "none" }}
             label={
               <Stack direction="row" alignItems="center" gap={1}>
                 Products
@@ -927,7 +952,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
               </Stack>
             }
           />
-          <Tab
+          <Tab sx={{ display: advanced ? undefined : "none" }}
             label={
               <Stack direction="row" alignItems="center" gap={1}>
                 Custom Fields
@@ -935,7 +960,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
               </Stack>
             }
           />
-          <Tab
+          <Tab sx={{ display: advanced ? undefined : "none" }}
             label={
               <Stack direction="row" alignItems="center" gap={1}>
                 Schedule
@@ -964,7 +989,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                     select
                     label="Status"
                     {...register("status")}
-                    defaultValue="DRAFT"
+                    defaultValue={initialData?.status || "DRAFT"}
                   >
                     <MenuItem value="DRAFT">Draft</MenuItem>
                     <MenuItem value="PUBLISHED">Published</MenuItem>
@@ -1022,6 +1047,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                 </Grid>
               </Grid>
 
+              <Stack spacing={3} sx={{ display: advanced ? undefined : "none" }}>
               <Divider />
               <Typography variant="h6">Publishing & Registration</Typography>
 
@@ -1071,7 +1097,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                     type="number"
                     label="Registration Limit"
                     placeholder="Unlimited"
-                    {...register("maxRegistrations", { valueAsNumber: true })}
+                    {...register("maxRegistrations", { setValueAs: value => value === "" || value == null ? null : Number(value) })}
                     error={!!errors.maxRegistrations}
                     helperText={errors.maxRegistrations?.message || "Max number of participants."}
                   />
@@ -1262,6 +1288,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                 </Grid>
               </Grid>
 
+              </Stack>
               <Box>
                 <Typography variant="subtitle2" gutterBottom>Event Banner</Typography>
                 {watchImageUrl && (
@@ -1340,6 +1367,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                 </Grid>
               </Grid>
 
+              <Stack spacing={3} sx={{ display: advanced ? undefined : "none" }}>
               <Divider />
               <Typography variant="h6">Accommodation Setup</Typography>
 
@@ -1458,6 +1486,8 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                                     product={roomType}
                                     nameLabel="Room Type"
                                     priceLabel="Cost"
+                                    capacityLabel="Rooms available"
+                                    showOccupancy
                                     onChange={(field, value) => updateHotelRoomType(hotelIndex, roomIndex, field, value)}
                                     onRemove={() => removeHotelRoomType(hotelIndex, roomIndex)}
                                   />
@@ -1485,13 +1515,14 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                   Enable one of the accommodation switches above if this event needs hotel or overflow room options.
                 </Alert>
               )}
+              </Stack>
             </Stack>
           )}
 
           {tabValue === 2 && (
             <Stack spacing={4}>
               <Alert severity="info">
-                Tickets and add-ons are separated here. At least one ticket type is required. Room and bed inventory is now managed in the Location tab.
+                Tickets are optional. Leave this empty for an event without booking. Tickets can be added later. Room inventory is managed in the Location tab.
               </Alert>
 
               <Stack spacing={2}>
@@ -1520,7 +1551,6 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                           id={product.id}
                           product={product}
                           nameLabel="Ticket Name"
-                          removeDisabled={ticketProducts.length === 1}
                           onChange={(field, value) => updateProducts(setTicketProducts, index, field, value)}
                           onRemove={() =>
                             setTicketProducts((current) => current.filter((_, currentIndex) => currentIndex !== index))
@@ -1532,7 +1562,7 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                 </DndContext>
 
                 {ticketProducts.length === 0 && (
-                  <Alert severity="warning">Add at least one ticket type. Registration cannot open without one.</Alert>
+                  <Alert severity="info">No ticket or booking is required. You can add tickets later.</Alert>
                 )}
               </Stack>
 
@@ -1713,9 +1743,9 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
 
           {tabValue === 4 && (
             <Stack spacing={3}>
-              <Typography variant="h6">Schedule Builder</Typography>
+              <Typography variant="h6">Schedule</Typography>
               <Typography variant="body2" color="text.secondary">
-                Click to add a session. Drag and drop to move sessions. Click an existing session to edit it.
+                Click a session to edit it. In the calendar you can also drag sessions to another time. Your changes go live when you save the event.
               </Typography>
 
               <Controller
@@ -1725,7 +1755,9 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                   <ScheduleCalendarBuilder
                     items={(field.value ?? []) as ScheduleItem[]}
                     onChange={newItems => field.onChange(newItems)}
-                    eventStartDate={watchStartDate as Date | undefined}
+                    eventStartDate={watchStartDate}
+                    eventEndDate={watchEndDate}
+                    venueLocations={venuePlaces(normalizeVenueMap(initialData?.venueMap))}
                   />
                 )}
               />

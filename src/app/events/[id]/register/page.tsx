@@ -46,6 +46,7 @@ async function RegisterEventPageContent({
 
   const event = await prisma.event.findUnique({
     where: { id, status: 'PUBLISHED' },
+    omit: { venueMap: true },
     include: {
       products: {
         orderBy: { createdAt: "asc" }
@@ -54,6 +55,7 @@ async function RegisterEventPageContent({
   });
 
   if (!event) notFound();
+  if (!event.products.some(product => product.type === "TICKET")) redirect(`/events/${id}`);
 
   // Check if already registered
   const existingRegistration = await prisma.registration.findUnique({
@@ -88,7 +90,7 @@ async function RegisterEventPageContent({
     products: event.products.map(p => ({
       id: p.id,
       name: p.name,
-      price: p.price,
+      priceCents: p.priceCents,
       description: p.description,
       type: p.type,
       capacity: p.capacity
@@ -98,7 +100,7 @@ async function RegisterEventPageContent({
       event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct["type"],
         capacity: p.capacity
@@ -127,7 +129,8 @@ async function RegisterEventPageContent({
         event={serializedEvent} 
         userId={session.user.id} 
         editMode={resolvedEditMode}
-        initialRegistration={existingRegistration as unknown as {
+        // Organizer notes (change reasons) and the scanning admin stay server-side (rule 15).
+        initialRegistration={(existingRegistration && (({ notes: _notes, checkedInByAdminId: _admin, ...rest }) => rest)(existingRegistration)) as unknown as {
           id: string;
           preferences: {
             productId?: string;
@@ -146,7 +149,7 @@ async function RegisterEventPageContent({
           }[];
           payments: {
             id: string;
-            amount: number;
+            amountCents: number;
             paymentStatus: string;
           }[];
         }}

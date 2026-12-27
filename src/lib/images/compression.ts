@@ -1,10 +1,10 @@
-import sharp from "sharp";
+import sharp, { type FitEnum } from "sharp";
 
 export interface JpegCompressionAttempt {
   quality: number;
   width: number;
   height?: number;
-  fit?: keyof sharp.FitEnum;
+  fit?: keyof FitEnum;
 }
 
 export interface JpegCompressionResult {
@@ -16,7 +16,8 @@ export async function buildJpegCompressionCandidate(
   input: Buffer,
   attempt: JpegCompressionAttempt,
 ): Promise<JpegCompressionResult> {
-  const buffer = await sharp(input)
+  // Decompression bombs: a small file can declare a huge canvas.
+  const buffer = await sharp(input, { limitInputPixels: 40_000_000 })
     .rotate()
     .resize(attempt.width, attempt.height, {
       fit: attempt.fit ?? "inside",

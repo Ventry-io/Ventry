@@ -27,6 +27,7 @@ export async function GET(
     select: {
       adminId: true,
       permissions: true,
+      accessLevel: true,
       joinedAt: true,
       admin: {
         select: {

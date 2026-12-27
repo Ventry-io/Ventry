@@ -7,6 +7,7 @@ import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { prisma } from "@/lib/prisma/prisma";
 import { renderComponentToHTML } from "@/lib/helpers/html";
 import { sendMail } from "@/lib/mail";
+import { allowsEventEmail } from "@/lib/notification-preferences";
 import SupportTicketStatusMail from "@/components/emails/SupportTicketStatusMail";
 import { createNotification } from "@/lib/notifications";
 
@@ -64,7 +65,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid event id" }, { status: 400 });
     }
 
-    const authResult = await checkEventAdminAuth(eventId, req.headers, "SUPPORT_TICKETS");
+    const authResult = await checkEventAdminAuth(eventId, req.headers, "SUPPORT_TICKETS", true);
     if (!authResult.authorized) {
       if (authResult.error === "Event not found") {
         return NextResponse.json({ error: authResult.error }, { status: 404 });
@@ -127,7 +128,7 @@ export async function PATCH(
     const statusChanged = existing.status !== updated.status;
     const responseChanged = (existing.adminResponse || "") !== (updated.adminResponse || "");
 
-    if (statusChanged || responseChanged) {
+    if ((statusChanged || responseChanged) && await allowsEventEmail(updated.user.id, existing.event.id)) {
       try {
         const eventUrl = `${getAppBaseUrl()}/events/${existing.event.id}`;
         const html = await renderComponentToHTML(SupportTicketStatusMail, {
@@ -156,7 +157,7 @@ export async function PATCH(
           statusChanged
             ? `Status changed from ${existing.status} to ${updated.status}`
             : "An organizer replied to your support ticket",
-          `/events/${existing.event.id}`,
+          `/events/${existing.event.id}#support`,
         );
       } catch (notificationError) {
         console.error("Failed to create support ticket update notification:", notificationError);

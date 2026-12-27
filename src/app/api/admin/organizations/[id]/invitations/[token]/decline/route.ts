@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { AdminInvitationStatus } from "@/generated/prisma";
 
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string; token: string }> },
 ) {
   const session = await getSession(await headers());

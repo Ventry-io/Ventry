@@ -1,9 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
+import { publishNotificationEvent } from "@/lib/notifications-live";
 
+/** Marks a notification read; body `{ "read": false }` marks it unread again. */
 export async function PATCH(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const session = await getSession();
@@ -12,20 +14,19 @@ export async function PATCH(
   }
 
   const { id } = await params;
+  const body = (await req.json().catch(() => null)) as { read?: unknown } | null;
+  const read = body?.read !== false;
 
-  const notification = await prisma.notification.findFirst({
+  const { count } = await prisma.notification.updateMany({
     where: { id, userId: session.user.id },
-    select: { id: true },
+    data: { read },
   });
 
-  if (!notification) {
+  if (count === 0) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const updated = await prisma.notification.update({
-    where: { id },
-    data: { read: true },
-  });
-
-  return NextResponse.json({ notification: updated });
+  // Other tabs/devices of this user refresh their bell.
+  await publishNotificationEvent(session.user.id);
+  return NextResponse.json({ notification: { id, read } });
 }

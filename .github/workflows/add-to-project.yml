@@ -16,14 +16,14 @@ jobs:
     steps:
       - name: Create board management token
         id: board-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.VENTRY_BOARD_APP_ID || '3959877' }}
           private-key: ${{ secrets.VENTRY_BOARD_APP_PRIVATE_KEY }}
           owner: Ventry-io
 
       - name: Add issue to project
-        uses: actions/add-to-project@v2
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
         with:
           project-url: https://github.com/orgs/Ventry-io/projects/1
           github-token: ${{ steps.board-token.outputs.token }}

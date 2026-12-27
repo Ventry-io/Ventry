@@ -1,9 +1,7 @@
 import { prisma } from "@/lib/prisma/prisma";
-import EventList from "@/components/admin/events/EventList";
+import EventList, { type EventListItem } from "@/components/admin/events/EventList";
 import { checkAdminAuth, adminEventFilter } from "@/lib/auth/admin";
-import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { redirect } from "next/navigation";
-import type { SerializedEvent } from "@/types/event";
 import { Suspense } from "react";
 import PageLoadingState from "@/components/common/PageLoadingState";
 
@@ -40,23 +38,19 @@ async function AdminEventsPageContent({ searchParams }: Props) {
     const eventFilter = await adminEventFilter(authResult.adminId, orgFilter);
     const events = await prisma.event.findMany({
         where: eventFilter,
-        include: {
-            _count: {
-                select: { registrations: true }
-            }
+        select: {
+            id: true,
+            name: true,
+            startDate: true,
+            status: true,
+            organizationId: true,
+            _count: { select: { registrations: true } }
         },
         orderBy: { startDate: 'desc' }
     });
 
     // Transform data for the client component (serialize Dates)
-    const serializedEvents: SerializedEvent[] = events.map(event => ({
-        ...event,
-        startDate: event.startDate.toISOString(),
-        endDate: event.endDate.toISOString(),
-        stayPolicy: normalizeStayPolicy(event.stayPolicy, [], event.name, event.startDate, event.endDate),
-        schedule: (event.schedule as unknown as SerializedEvent["schedule"]) || [],
-        products: [] // Not needed for the list view but required by type
-    }));
+    const serializedEvents: EventListItem[] = events.map(event => ({ ...event, startDate: event.startDate.toISOString() }));
 
     return <EventList initialEvents={serializedEvents} />;
 }

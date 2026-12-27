@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { ModerationAction, PostStatus } from "@/generated/prisma";
 import {
   CommunityError,
+  assertNotFlooding,
   assertCanWriteInCommunity,
   assertCommunityEnabled,
   buildMentionMapForPosts,
@@ -11,8 +12,11 @@ import {
   loadCommunityEvent,
   refreshCommunityPostsProfilePictures,
   serializeCommunityPost,
+  withFreshImageUrls,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
+import { isCommunityUpload } from "@/lib/supabase";
 import { prisma } from "@/lib/prisma/prisma";
 import { createCommunityPostSchema, listCommunityPostsSchema } from "@/types/schemas/community";
 
@@ -60,12 +64,12 @@ export async function GET(req: NextRequest) {
     const hasMore = posts.length > parsed.data.limit;
     const page = hasMore ? posts.slice(0, parsed.data.limit) : posts;
 
-    const mentionedUsersById = await buildMentionMapForPosts(page);
+    const [mentionedUsersById, organizerIds] = await Promise.all([buildMentionMapForPosts(page), communityOrganizerIds(event.id)]);
     await refreshCommunityPostsProfilePictures(page);
 
     return NextResponse.json(
       {
-        posts: page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById)),
+        posts: await withFreshImageUrls(page.map(post => serializeCommunityPost(post, session?.user?.id, mentionedUsersById, organizerIds))),
         nextCursor: hasMore ? page[page.length - 1]?.id || null : null,
       },
       { status: 200 },
@@ -97,6 +101,8 @@ export async function POST(req: NextRequest) {
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
     const imageUrls = parsed.data.type === "IMAGE" ? parsed.data.imageUrls : [];
+    if (!imageUrls.every(url => isCommunityUpload(url, event.id, actor.id))) throw new CommunityError(422, "Upload images instead of linking to them");
+    await assertNotFlooding(actor.id);
     const linkUrl = parsed.data.type === "LINK" ? parsed.data.linkUrl || null : null;
     const feedbacks = parsed.data.feedbacks.length > 0
       ? parsed.data.feedbacks.map(feedback => ({
@@ -150,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        post: serializeCommunityPost(post, actor.id),
+        post: (await withFreshImageUrls([serializeCommunityPost(post, actor.id, undefined, await communityOrganizerIds(event.id))]))[0],
         pending: post.status === PostStatus.PENDING,
       },
       { status: 201 },

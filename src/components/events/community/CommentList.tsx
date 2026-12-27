@@ -15,7 +15,6 @@ import {
   Typography,
 } from "@mui/material";
 import { Delete, Reply } from "@mui/icons-material";
-import { alpha } from "@mui/material/styles";
 import NextLink from "next/link";
 import CommentComposer from "./CommentComposer";
 import type { CommunityCommentView } from "./types";
@@ -257,8 +256,8 @@ export default function CommentList({
                     { duration: theme.transitions.duration.short },
                   ),
                   "&:target": {
-                    bgcolor: theme => alpha(theme.palette.primary.main, 0.12),
-                    boxShadow: theme => `0 0 0 6px ${alpha(theme.palette.primary.main, 0.08)}`,
+                    bgcolor: "rgba(var(--mui-palette-primary-mainChannel) / 0.12)",
+                    boxShadow: "0 0 0 6px rgba(var(--mui-palette-primary-mainChannel) / 0.08)",
                     outlineColor: "primary.main",
                   },
                 }}

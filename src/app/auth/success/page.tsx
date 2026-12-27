@@ -64,8 +64,6 @@ async function SuccessPageContent({ searchParams }: SuccessPageProps) {
     const localProfilePicture = dbUserData?.profilePictures[0]?.signedUrl;
     const providerProfilePicture = user.image; // This comes from the OAuth provider
 
-    console.log("Local profile picture:", localProfilePicture);
-    console.log("Provider profile picture:", providerProfilePicture);
 
     const ProviderIcon = provider === "github" ? GitHub : provider === "google" ? Google : Key;
 

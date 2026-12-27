@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+vi.mock("@/lib/notification-preferences", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notification-preferences")>()),
+  allowsEventEmail: vi.fn(async () => true),
+  eventChannels: vi.fn(async () => ["IN_APP"]),
+}));
 vi.mock("@/generated/prisma", () => ({
   NotificationType: {
     EVENT: "EVENT",
@@ -72,8 +77,13 @@ function patchRequest(url: string, body: unknown) {
 }
 
 describe("App Router: /api/admin/event/[id]/support-tickets/[ticketId]", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("BETTER_AUTH_URL", "https://local.dev:3443");
     mockedCheckEventAdminAuth.mockResolvedValue({
       authorized: true,
       adminId: "admin-1",
@@ -199,7 +209,7 @@ describe("App Router: /api/admin/event/[id]/support-tickets/[ticketId]", () => {
       "EVENT",
       "Support ticket updated: Furavia",
       "Status changed from OPEN to RESOLVED",
-      "/events/7",
+      "/events/7#support",
     );
   });
 

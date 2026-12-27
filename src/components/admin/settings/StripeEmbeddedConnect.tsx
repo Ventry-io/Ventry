@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useColorScheme } from '@mui/material/styles';
 import { 
   ConnectComponentsProvider, 
   ConnectAccountOnboarding,
@@ -18,12 +19,23 @@ interface StripeEmbeddedConnectProps {
   supportEmail?: string;
 }
 
+/** Connect embedded components have no dark preset; feed them Ventry's palette from theme.tsx. */
+const connectAppearance = (dark: boolean) => ({
+  overlays: 'dialog' as const,
+  variables: dark
+    ? { colorPrimary: '#635bff', colorBackground: '#1b1a20', colorText: '#f2efe9', colorSecondaryText: '#a8a3b1', colorBorder: '#3d3946' }
+    : { colorPrimary: '#635bff', colorBackground: '#ffffff', colorText: '#1d1b22', colorSecondaryText: '#625e6a', colorBorder: '#cfc9bc' },
+});
+
 export default function StripeEmbeddedConnect({ isConnected, supportEmail }: StripeEmbeddedConnectProps) {
   const [stripeConnectInstance, setStripeConnectInstance] = useState<StripeConnectInstance | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dashboardTab, setDashboardTab] = useState(0);
   const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  const dark = useColorScheme().colorScheme === 'dark';
+
+  useEffect(() => { stripeConnectInstance?.update({ appearance: connectAppearance(dark) }); }, [stripeConnectInstance, dark]);
 
   const handleStartOnboarding = async () => {
     setLoading(true);
@@ -47,12 +59,7 @@ export default function StripeEmbeddedConnect({ isConnected, supportEmail }: Str
       const instance = loadConnectAndInitialize({
         publishableKey,
         fetchClientSecret,
-        appearance: {
-          overlays: 'dialog',
-          variables: {
-            colorPrimary: '#635bff',
-          },
-        },
+        appearance: connectAppearance(dark),
       });
 
       setStripeConnectInstance(instance);

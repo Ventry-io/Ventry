@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { 
   Box, 
   Button, 
@@ -22,23 +22,33 @@ import {
 import { 
   Edit, 
   Delete, 
-  Add, 
+  Add,
   Visibility,
   QrCodeScanner,
-  Badge
+  Badge,
+  Groups,
+  Hotel,
+  Palette,
+  Assignment,
+  Campaign
 } from '@mui/icons-material';
 import Link from 'next/link';
 import type { SerializedEvent } from '@/types/event';
 
+/** Only what the list shows, because all of it is sent to the browser. */
+export type EventListItem = Pick<SerializedEvent, "id" | "name" | "startDate" | "status" | "organizationId" | "_count">;
+
 interface EventListProps {
-  initialEvents: SerializedEvent[];
+  initialEvents: EventListItem[];
 }
 
 export default function EventList({ initialEvents }: EventListProps) {
-  const [events, setEvents] = useState<SerializedEvent[]>(initialEvents);
-  useEffect(() => {
+  const [events, setEvents] = useState<EventListItem[]>(initialEvents);
+  const [syncedEvents, setSyncedEvents] = useState(initialEvents);
+  if (syncedEvents !== initialEvents) {
+    setSyncedEvents(initialEvents);
     setEvents(initialEvents);
-  }, [initialEvents]);
+  }
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -69,7 +79,7 @@ export default function EventList({ initialEvents }: EventListProps) {
 
   const columns: GridColDef[] = [
     { field: 'id', headerName: 'ID', width: 70 },
-    { field: 'name', headerName: 'Event Name', flex: 1 },
+    { field: 'name', headerName: 'Event Name', flex: 1, renderCell: (params: GridRenderCellParams) => <Link href={`/admin?eventId=${params.row.id}`}>{params.row.name}</Link> },
     { 
       field: 'startDate', 
       headerName: 'Starts', 
@@ -93,12 +103,12 @@ export default function EventList({ initialEvents }: EventListProps) {
       field: 'registrations', 
       headerName: 'Regs', 
       width: 100,
-      valueGetter: (_, row) => (row as SerializedEvent)._count?.registrations || 0
+      valueGetter: (_, row) => (row as EventListItem)._count?.registrations || 0
     },
     {
       field: 'actions',
       headerName: 'Actions',
-      width: 230,
+      width: 385,
       sortable: false,
       renderCell: (params: GridRenderCellParams) => (
         <Stack direction="row" spacing={1}>
@@ -109,6 +119,24 @@ export default function EventList({ initialEvents }: EventListProps) {
             title="Edit"
           >
             <Edit fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            component={Link}
+            href={`/admin/events/${params.row.id}/page-designer`}
+            title="Page designer"
+            aria-label="Page designer"
+          >
+            <Palette fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            component={Link}
+            href={`/admin/events/${params.row.id}/applications`}
+            title="Application forms"
+            aria-label="Application forms"
+          >
+            <Assignment fontSize="small" />
           </IconButton>
           <IconButton 
             size="small" 
@@ -132,6 +160,32 @@ export default function EventList({ initialEvents }: EventListProps) {
             title="Badges"
           >
             <Badge fontSize="small" />
+          </IconButton>
+          {params.row.organizationId ? (
+            <IconButton
+              size="small"
+              component={Link}
+              href={`/admin/events/${params.row.id}/crew`}
+              title="Crew"
+            >
+              <Groups fontSize="small" />
+            </IconButton>
+          ) : null}
+          <IconButton
+            size="small"
+            component={Link}
+            href={`/admin/events/${params.row.id}/rooms`}
+            title="Hotel rooms"
+          >
+            <Hotel fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            component={Link}
+            href={`/admin/events/${params.row.id}/communications`}
+            title="Communications"
+          >
+            <Campaign fontSize="small" />
           </IconButton>
           <IconButton 
             size="small" 

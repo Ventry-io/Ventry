@@ -9,3 +9,9 @@ certs/
 .github
 .next
 .vscode
+# Database dumps/backups never belong in git or the image
+*.bak
+*.dump
+*.sql.gz
+backups/
+db_dump*

@@ -2,21 +2,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
 import { Prisma } from "@/generated/prisma";
-import { findHotelByRoomProductId, normalizeStayPolicy, resolveStayFee } from "@/lib/events/accommodation";
+import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
+import { type RegistrationPreferences, registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
 
 type UpdateMode = "full" | "extras";
 
-type RegistrationPreferences = {
-    productId?: string;
-    productIds?: string[];
-    accommodationId?: string;
-    needsHotel?: boolean;
-    earlyArrival?: boolean;
-    lateDeparture?: boolean;
-    customFieldsData?: Record<string, string | number | boolean>;
-    showOnAttendees?: boolean;
-};
 
 function uniqueIds(ids: Array<string | undefined | null>) {
     return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
@@ -70,7 +61,11 @@ export async function PATCH(
 
         const body = await req.json();
         const mode: UpdateMode = body.mode === "extras" ? "extras" : "full";
-        const preferences = (body.preferences || {}) as RegistrationPreferences;
+        const parsedPreferences = registrationPreferencesSchema.safeParse(body.preferences ?? {});
+        if (!parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid registration preferences" }, { status: 400 });
+        }
+        const preferences: RegistrationPreferences = parsedPreferences.data;
         const requestedProductIds = uniqueIds(body.productIds || (body.productId ? [body.productId] : []));
 
         if (requestedProductIds.length === 0 && mode !== "extras") {
@@ -78,7 +73,7 @@ export async function PATCH(
         }
 
         const event = await prisma.event.findUnique({
-            where: { id: eventId },
+            where: { id: eventId, status: "PUBLISHED" },
             include: updatableEventInclude
         }) as UpdatableEvent | null;
 
@@ -88,7 +83,7 @@ export async function PATCH(
         const serializedProducts = event.products.map((product) => ({
             id: product.id,
             name: product.name,
-            price: product.price,
+            priceCents: product.priceCents,
             description: product.description,
             type: product.type,
             capacity: product.capacity,
@@ -113,7 +108,8 @@ export async function PATCH(
                 include: existingRegistrationInclude
             }) as ExistingRegistration | null;
 
-            if (!existingRegistration) {
+            // A cancelled (e.g. rejected) registration must not be revived here; that goes through /attend again.
+            if (!existingRegistration || existingRegistration.status === "CANCELLED") {
                 throw new Error("Registration not found");
             }
 
@@ -121,7 +117,7 @@ export async function PATCH(
             const hasCompletedPayment = existingRegistration.payments.some((payment) => payment.paymentStatus === "COMPLETED");
             const preservePaidCorePreferences = hasCompletedPayment && mode === "extras";
             const pendingPayment = existingRegistration.payments.find((payment) => payment.paymentStatus === "PENDING") || null;
-            const approvalPending = Boolean(event.requireApproval) && existingRegistration.status === "PENDING" && !hasCompletedPayment;
+            const approvalPending = Boolean(event.requireApproval) && !["APPROVED", "CONFIRMED"].includes(existingRegistration.status) && !hasCompletedPayment;
 
             const existingConfirmedIds = existingRegistration.registrationItems.map((item) => item.productId);
             const existingWaitlistedIds = existingRegistration.waitlistEntries.map((item) => item.productId);
@@ -165,16 +161,9 @@ export async function PATCH(
                     ? existingTicketId || requestedTicketIds[0]
                     : requestedTicketIds[0];
 
-            if ((!hasCompletedPayment || mode !== "extras") && requestedTicketIds.length !== 1) {
-                return NextResponse.json({ error: "Exactly one ticket must be selected" }, { status: 400 });
-            }
-
-            const requestedAccommodationIds = validProducts
-                .filter((product) => product.type === "ACCOMMODATION")
-                .map((product) => product.id);
-
-            if (requestedAccommodationIds.length > 1) {
-                return NextResponse.json({ error: "Only one accommodation can be selected" }, { status: 400 });
+            const selectionProblem = selectionError(validProducts, event);
+            if ((!hasCompletedPayment || mode !== "extras") && selectionProblem) {
+                return NextResponse.json({ error: selectionProblem }, { status: 400 });
             }
 
             const existingCoreIds = existingSelectedIds.filter((id) => productById.get(id)?.type !== "ADDON");
@@ -183,17 +172,14 @@ export async function PATCH(
             const addedIds = effectiveRequestedProductIds.filter((id) => !existingSelectedIds.includes(id));
             const nextNeedsHotel =
                 preservePaidCorePreferences ? existingPreferences.needsHotel ?? preferences.needsHotel : preferences.needsHotel;
-            const nextAccommodationPreference =
-                preservePaidCorePreferences
-                    ? existingPreferences.accommodationId ?? preferences.accommodationId
-                    : preferences.accommodationId;
+            // After payment, stay options are frozen: an unset flag must not become a free night (#187).
             const nextEarlyArrival =
                 preservePaidCorePreferences
-                    ? existingPreferences.earlyArrival ?? preferences.earlyArrival
+                    ? existingPreferences.earlyArrival ?? false
                     : preferences.earlyArrival;
             const nextLateDeparture =
                 preservePaidCorePreferences
-                    ? existingPreferences.lateDeparture ?? preferences.lateDeparture
+                    ? existingPreferences.lateDeparture ?? false
                     : preferences.lateDeparture;
             const nextCustomFieldsData =
                 preservePaidCorePreferences
@@ -294,11 +280,12 @@ export async function PATCH(
                             data: {
                                 registrationId: existingRegistration.id,
                                 productId: addedId,
-                                priceAtBooking: product.price
+                                priceAtBookingCents: product.priceCents
                             }
                         });
                         addedConfirmedIds.push(addedId);
-                    } else if (product.allowWaitlist) {
+                    } else if (product.allowWaitlist && (product.type !== "TICKET" || existingRegistration.status === "WAITLISTED")) {
+                        // An active registration can't swap to a waitlisted ticket: its add-ons/room would keep a valid QR without one.
                         await tx.waitlistEntry.create({
                             data: {
                                 registrationId: existingRegistration.id,
@@ -314,7 +301,7 @@ export async function PATCH(
                         data: {
                             registrationId: existingRegistration.id,
                             productId: addedId,
-                            priceAtBooking: product.price
+                            priceAtBookingCents: product.priceCents
                         }
                     });
                     await tx.product.update({
@@ -336,9 +323,7 @@ export async function PATCH(
                 ...addedWaitlistIds
             ]);
 
-            const wasActiveBeforeUpdate =
-                existingRegistration.status !== "CANCELLED" &&
-                existingRegistration.status !== "WAITLISTED";
+            const wasActiveBeforeUpdate = existingRegistration.status !== "WAITLISTED";
             const willBeActiveAfterUpdate = finalConfirmedIds.length > 0;
 
             if (event.maxRegistrations && willBeActiveAfterUpdate && !wasActiveBeforeUpdate) {
@@ -352,32 +337,14 @@ export async function PATCH(
                 .map((id) => productById.get(id))
                 .filter((product): product is NonNullable<typeof event.products[number]> => Boolean(product));
 
-            const selectedAccommodationId =
-                nextAccommodationPreference ||
-                finalConfirmedProducts.find((product) => product.type === "ACCOMMODATION")?.id;
-            const selectedRoom = finalConfirmedProducts.find((product) => product.id === selectedAccommodationId);
-            const selectedHotel = findHotelByRoomProductId(
-                stayPolicy,
-                selectedAccommodationId,
-                serializedProducts,
-                event.name,
-                event.startDate,
-                event.endDate
-            );
+            const stay = resolveStay(finalConfirmedProducts, { earlyArrival: nextEarlyArrival, lateDeparture: nextLateDeparture }, { ...event, stayPolicy }, serializedProducts);
+            const stayFeeCents = hasCompletedPayment ? 0 : stay.feeCents;
 
-            let stayFeeTotal = 0;
-            if (!hasCompletedPayment && preferences.earlyArrival && selectedHotel?.stayPolicy.earlyArrival.enabled) {
-                stayFeeTotal += resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0);
-            }
-            if (!hasCompletedPayment && preferences.lateDeparture && selectedHotel?.stayPolicy.lateDeparture.enabled) {
-                stayFeeTotal += resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0);
-            }
-
-            const currentSelectionTotal = finalConfirmedProducts.reduce((sum, product) => sum + product.price, 0) + stayFeeTotal;
-            const additionalCharge = addedConfirmedIds
+            const selectionCents = finalConfirmedProducts.reduce((sum, product) => sum + product.priceCents, 0) + stayFeeCents;
+            const additionalCents = addedConfirmedIds
                 .map((id) => productById.get(id))
                 .filter((product): product is NonNullable<typeof event.products[number]> => Boolean(product))
-                .reduce((sum, product) => sum + product.price, 0);
+                .reduce((sum, product) => sum + product.priceCents, 0);
 
             let paymentId: string | null = null;
             let nextExpiresAt: Date | null = existingRegistration.expiresAt;
@@ -388,12 +355,12 @@ export async function PATCH(
                 }
                 nextExpiresAt = null;
             } else if (hasCompletedPayment) {
-                if (additionalCharge > 0) {
+                if (additionalCents > 0) {
                     if (pendingPayment) {
                         const updatedPayment = await tx.payment.update({
                             where: { id: pendingPayment.id },
                             data: {
-                                amount: pendingPayment.amount + additionalCharge
+                                amountCents: pendingPayment.amountCents + additionalCents
                             }
                         });
                         paymentId = updatedPayment.id;
@@ -402,7 +369,7 @@ export async function PATCH(
                             data: {
                                 userId: session.user.id,
                                 registrationId: existingRegistration.id,
-                                amount: additionalCharge,
+                                amountCents: additionalCents,
                                 currency: "EUR",
                                 paymentStatus: "PENDING",
                                 paymentProvider: "STRIPE"
@@ -412,12 +379,12 @@ export async function PATCH(
                     }
                     nextExpiresAt = event.paymentDeadline;
                 }
-            } else if (currentSelectionTotal > 0) {
+            } else if (selectionCents > 0) {
                 if (pendingPayment) {
                     const updatedPayment = await tx.payment.update({
                         where: { id: pendingPayment.id },
                         data: {
-                            amount: currentSelectionTotal
+                            amountCents: selectionCents
                         }
                     });
                     paymentId = updatedPayment.id;
@@ -426,7 +393,7 @@ export async function PATCH(
                         data: {
                             userId: session.user.id,
                             registrationId: existingRegistration.id,
-                            amount: currentSelectionTotal,
+                            amountCents: selectionCents,
                             currency: "EUR",
                             paymentStatus: "PENDING",
                             paymentProvider: "STRIPE"
@@ -447,25 +414,29 @@ export async function PATCH(
             const nextStatus =
                 hasCompletedPayment
                     ? existingRegistration.status
-                    : finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0
+                    : (finalConfirmedIds.length === 0 && finalWaitlistIds.length > 0) || finalWaitlistIds.some((id) => productById.get(id)?.type === "TICKET")
                         ? "WAITLISTED"
-                        : "PENDING";
+                        : selectionCents === 0 && !approvalPending
+                            ? "CONFIRMED"
+                            : "PENDING";
 
             await tx.registration.update({
                 where: { id: existingRegistration.id },
                 data: {
                     status: nextStatus as "PENDING" | "APPROVED" | "CONFIRMED" | "CANCELLED" | "WAITLISTED",
                     expiresAt: nextExpiresAt,
+                    // After a completed payment fees are not recalculated (stayFeeCents is 0 above): keep what was owed.
+                    ...(!hasCompletedPayment && { stayFeeCents }),
                     preferences: {
                         ...(preservePaidCorePreferences ? existingPreferences : preferences),
                         needsHotel: nextNeedsHotel,
-                        earlyArrival: nextEarlyArrival,
-                        lateDeparture: nextLateDeparture,
+                        earlyArrival: stay.earlyArrival,
+                        lateDeparture: stay.lateDeparture,
                         customFieldsData: nextCustomFieldsData,
                         showOnAttendees: nextShowOnAttendees,
                         productId: selectedTicketId,
                         productIds: uniqueIds([...finalConfirmedIds, ...finalWaitlistIds]),
-                        accommodationId: selectedAccommodationId || undefined
+                        accommodationId: stay.accommodationId
                     } as Prisma.InputJsonValue
                 }
             });

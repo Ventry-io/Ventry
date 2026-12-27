@@ -5,7 +5,7 @@ import { PaymentStatus } from "@/generated/prisma";
 export const paymentSchema = z.object({
     userId: z.string().min(1, "User ID is required"),
     registrationId: z.string().min(1, "Registration ID is required"),
-    amount: z.number().positive("Amount must be a positive number"),
+    amount: z.number().positive("Amount must be a positive number").multipleOf(0.01, "Amount can have at most 2 decimal places"),
     currency: z.string().min(1, "Currency is required"),
     paymentStatus: z.nativeEnum(PaymentStatus).optional(),
     paymentProvider: z.string().optional().nullable(),
@@ -18,7 +18,7 @@ export const paymentSchema = z.object({
  * POST /api/payment/create
  */
 export const userSelfCreatePaymentSchema = z.object({
-    amount: z.number().positive("Amount must be a positive number"),
+    amount: z.number().positive("Amount must be a positive number").multipleOf(0.01, "Amount can have at most 2 decimal places"),
     currency: z.string().length(3, "Currency must be a 3-letter code (e.g., USD, EUR)"),
     paymentProvider: z.enum(["STRIPE", "PAYPAL", "BANK_TRANSFER"], {
         error: (error) => ({ message: `Invalid payment provider: ${error.message}` })
@@ -32,7 +32,7 @@ export const userSelfCreatePaymentSchema = z.object({
  */
 export const userAdminPaymentUpdateSchema = z.object({
     paymentStatus: z.nativeEnum(PaymentStatus).optional(),
-    amount: z.number().positive("Amount must be a positive number").optional(),
+    amount: z.number().positive("Amount must be a positive number").multipleOf(0.01, "Amount can have at most 2 decimal places").optional(),
     currency: z.string().length(3, "Currency must be a 3-letter code (e.g., USD, EUR)").optional(),
     paymentProvider: z.string().optional().nullable(),
     notes: z.string().optional()

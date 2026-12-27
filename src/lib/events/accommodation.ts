@@ -4,6 +4,7 @@ import type {
   SerializedProduct,
   SerializedStayPolicy,
 } from "@/types/event";
+import { eurosToCents } from "@/lib/money";
 
 type LegacyStayPolicy = {
   main?: {
@@ -249,26 +250,27 @@ export function findHotelByRoomProductId(
   );
 }
 
-export function resolveStayFee(
+/** Stay fee in cents. A custom fee is configured in euros (stayPolicy JSON); AUTO charges the room price. */
+export function resolveStayFeeCents(
   policy:
     | SerializedHotelStayPolicy["earlyArrival"]
     | SerializedHotelStayPolicy["lateDeparture"]
     | null
     | undefined,
-  roomPrice: number,
+  roomPriceCents: number,
 ): number {
   if (!policy?.enabled) {
     return 0;
   }
 
   if (policy.pricingMode === "CUSTOM") {
-    return Number(policy.feePerNight || 0);
+    return eurosToCents(Number(policy.feePerNight || 0));
   }
 
-  return Number(roomPrice || 0);
+  return roomPriceCents || 0;
 }
 
-export function calculateMaximumStaySurcharge(
+export function calculateMaximumStaySurchargeCents(
   stayPolicy: unknown,
   products: SerializedProduct[],
   fallbackHotelName = "Main Hotel",
@@ -276,10 +278,10 @@ export function calculateMaximumStaySurcharge(
   endDate?: Date | string,
 ): number {
   return resolveAccommodationHotels(stayPolicy, products, fallbackHotelName, startDate, endDate).reduce((maxValue, hotel) => {
-    const highestRoomPrice = Math.max(0, ...hotel.roomTypes.map(room => room.price));
+    const highestRoomPriceCents = Math.max(0, ...hotel.roomTypes.map(room => room.priceCents));
     const total =
-      resolveStayFee(hotel.stayPolicy.earlyArrival, highestRoomPrice) +
-      resolveStayFee(hotel.stayPolicy.lateDeparture, highestRoomPrice);
+      resolveStayFeeCents(hotel.stayPolicy.earlyArrival, highestRoomPriceCents) +
+      resolveStayFeeCents(hotel.stayPolicy.lateDeparture, highestRoomPriceCents);
 
     return Math.max(maxValue, total);
   }, 0);

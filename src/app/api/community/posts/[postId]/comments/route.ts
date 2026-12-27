@@ -2,6 +2,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { NotificationType, PostStatus } from "@/generated/prisma";
 import {
   CommunityError,
+  assertNotFlooding,
+  eventParticipantWhere,
   assertCanWriteInCommunity,
   assertCommunityEnabled,
   communityCommentInclude,
@@ -9,11 +11,16 @@ import {
   loadCommunityEvent,
   refreshCommunityCommentsProfilePictures,
   serializeCommunityComment,
+  withFreshImageUrls,
+  communityOrganizerIds,
 } from "@/lib/community/server";
 import { getSession } from "@/lib/auth/session";
+import { isCommunityUpload } from "@/lib/supabase";
 import { createNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma/prisma";
 import { createCommunityCommentSchema, listCommunityCommentsSchema } from "@/types/schemas/community";
+
+const MAX_MENTIONS = 20;
 
 function toErrorResponse(error: unknown, logMessage: string) {
   if (error instanceof CommunityError) {
@@ -45,13 +52,13 @@ function escapeRegExp(value: string): string {
 // suggestion, so any plain `@username` still left in the content at submit
 // time must be resolved here too - it should always link up if the username
 // is real, not only when it happened to come from the dropdown.
-async function resolvePlainMentions(content: string): Promise<string> {
+async function resolvePlainMentions(content: string, eventId: number): Promise<string> {
   const withoutTokens = content.replace(/@\[\[[a-zA-Z0-9_-]+\]\]/g, "");
   const candidates = [...new Set([...withoutTokens.matchAll(/@([^\s@]+)/g)].map(m => m[1]))];
   if (candidates.length === 0) return content;
 
   const users = await prisma.user.findMany({
-    where: { username: { in: candidates } },
+    where: { username: { in: candidates }, ...eventParticipantWhere(eventId) },
     select: { id: true, username: true },
   });
 
@@ -95,7 +102,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ post
       select: { id: true, eventId: true, status: true },
     });
 
-    if (!post || post.status === PostStatus.DELETED) {
+    // Only approved posts are public; pending/rejected ones must not be readable or commentable by id.
+    if (!post || post.status !== PostStatus.APPROVED) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -120,12 +128,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ post
     const page = hasMore ? comments.slice(0, parsed.data.limit) : comments;
 
     const allMentionedIds = [...new Set(page.flatMap(c => c.mentionedUserIds))];
-    const mentionedUsersById = await buildMentionedUsersMap(allMentionedIds);
+    const [mentionedUsersById, organizerIds] = await Promise.all([buildMentionedUsersMap(allMentionedIds), communityOrganizerIds(post.eventId)]);
     await refreshCommunityCommentsProfilePictures(page);
 
     return NextResponse.json(
       {
-        comments: page.map(c => serializeCommunityComment(c, mentionedUsersById)),
+        comments: await withFreshImageUrls(page.map(c => serializeCommunityComment(c, mentionedUsersById, organizerIds))),
         nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
       },
       { status: 200 },
@@ -155,7 +163,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
       select: { id: true, eventId: true, status: true, authorId: true },
     });
 
-    if (!post || post.status === PostStatus.DELETED) {
+    // Only approved posts are public; pending/rejected ones must not be readable or commentable by id.
+    if (!post || post.status !== PostStatus.APPROVED) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -167,20 +176,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
     const event = await loadCommunityEvent(post.eventId);
     assertCommunityEnabled(event);
     await assertCanWriteInCommunity(actor, event);
+    if (!parsed.data.imageUrls.every(url => isCommunityUpload(url, event.id, actor.id))) throw new CommunityError(422, "Upload images instead of linking to them");
+    await assertNotFlooding(actor.id);
 
-    const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content) : parsed.data.content;
+    const content = parsed.data.content ? await resolvePlainMentions(parsed.data.content, post.eventId) : parsed.data.content;
 
-    const mentionTokenIds = parseMentionTokenIds(content);
-    let mentionedUserIds = parsed.data.mentionedUserIds;
-    if (mentionTokenIds.length > 0) {
-      // Never trust token ids blindly - content is client-supplied, so a
-      // forged/nonexistent id must not end up in mentionedUserIds.
-      const resolved = await prisma.user.findMany({
-        where: { id: { in: mentionTokenIds } },
-        select: { id: true },
-      });
-      mentionedUserIds = [...new Set([...mentionedUserIds, ...resolved.map(u => u.id)])];
-    }
+    // Client-sent ids and content tokens are both untrusted: cap them (notification spam) and keep only real users.
+    const candidateIds = [...new Set([...parsed.data.mentionedUserIds, ...parseMentionTokenIds(content)])].slice(0, MAX_MENTIONS);
+    const mentionedUserIds = candidateIds.length === 0 ? [] : (await prisma.user.findMany({
+      where: { id: { in: candidateIds }, ...eventParticipantWhere(post.eventId) },
+      select: { id: true },
+    })).map(u => u.id);
 
     const commentPending = event.communityModerated && event.communityModerateComments;
 
@@ -269,7 +275,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pos
 
     return NextResponse.json(
       {
-        comment: serializeCommunityComment(comment, mentionedUsersById),
+        comment: (await withFreshImageUrls([serializeCommunityComment(comment, mentionedUsersById, await communityOrganizerIds(post.eventId))]))[0],
         pending: comment.status === PostStatus.PENDING,
       },
       { status: 201 },

@@ -1,16 +1,18 @@
-import { adminEventFilter } from "@/lib/auth/admin";
+import { withEventScope } from "@/lib/events/admin-context";
+import { getAdminFinanceAccess } from "@/lib/auth/admin";
 import { prisma } from "@/lib/prisma/prisma";
-import { estimatePlatformFees } from "@/lib/billing/platformFee";
+import { estimatePlatformFeesCents } from "@/lib/billing/platformFee";
 
-export async function getBillingData(adminId: string, orgScope?: string) {
-    const eventFilter = await adminEventFilter(adminId, orgScope);
-    const paymentEventFilter = { registration: { event: eventFilter } };
+export async function getBillingData(adminId: string, orgScope?: string, eventId?: string) {
+    const { eventFilter, hasRestrictedOrganizations } = await getAdminFinanceAccess(adminId, orgScope);
+    if (!eventFilter) return null;
+    const paymentEventFilter = { registration: { event: eventId ? withEventScope(eventFilter, eventId) : eventFilter } };
 
     const [byStatus, recentPayments, revenueByEvent, completedForFeeEstimate] = await Promise.all([
         prisma.payment.groupBy({
             by: ["paymentStatus"],
             where: paymentEventFilter,
-            _sum: { amount: true },
+            _sum: { amountCents: true },
             _count: { _all: true },
         }),
         prisma.payment.findMany({
@@ -35,41 +37,42 @@ export async function getBillingData(adminId: string, orgScope?: string) {
         prisma.payment.groupBy({
             by: ["registrationId"],
             where: { paymentStatus: "COMPLETED", ...paymentEventFilter },
-            _sum: { amount: true },
+            _sum: { amountCents: true },
         }),
         prisma.payment.findMany({
             where: { paymentStatus: "COMPLETED", ...paymentEventFilter },
             orderBy: { createdAt: "asc" },
-            select: { amount: true, registration: { select: { eventId: true } } },
+            select: { amountCents: true, registration: { select: { eventId: true } } },
         }),
     ]);
 
     const statusMap = Object.fromEntries(
-        byStatus.map((s) => [s.paymentStatus, { sum: s._sum.amount ?? 0, count: s._count._all }])
+        byStatus.map((s) => [s.paymentStatus, { sumCents: s._sum.amountCents ?? 0, count: s._count._all }])
     );
 
-    const completed = statusMap.COMPLETED ?? { sum: 0, count: 0 };
-    const pending = statusMap.PENDING ?? { sum: 0, count: 0 };
-    const failed = statusMap.FAILED ?? { sum: 0, count: 0 };
-    const refunded = statusMap.REFUNDED ?? { sum: 0, count: 0 };
+    const completed = statusMap.COMPLETED ?? { sumCents: 0, count: 0 };
+    const pending = statusMap.PENDING ?? { sumCents: 0, count: 0 };
+    const failed = statusMap.FAILED ?? { sumCents: 0, count: 0 };
+    const refunded = statusMap.REFUNDED ?? { sumCents: 0, count: 0 };
 
     // Approximate Stripe fee: 1.5% + EUR 0.25 per completed transaction.
-    const stripeFees = completed.count * 0.25 + completed.sum * 0.015;
+    const stripeFeesCents = Math.round(completed.count * 25 + completed.sumCents * 0.015);
     // Our own cut (Stripe Connect application_fee_amount), same free-ticket
     // threshold per event as the real charge — see src/lib/billing/platformFee.ts.
-    const platformFees = estimatePlatformFees(
-        completedForFeeEstimate.map((p) => ({ amount: p.amount, eventId: p.registration.eventId })),
+    const platformFeesCents = estimatePlatformFeesCents(
+        completedForFeeEstimate.map((p) => ({ amountCents: p.amountCents, eventId: p.registration.eventId })),
     );
-    const netRevenue = completed.sum - stripeFees - platformFees;
+    const netRevenueCents = completed.sumCents - stripeFeesCents - platformFeesCents;
 
     return {
+        hasRestrictedOrganizations,
         completed,
         pending,
         failed,
         refunded,
-        stripeFees,
-        platformFees,
-        netRevenue,
+        stripeFeesCents,
+        platformFeesCents,
+        netRevenueCents,
         recentPayments,
         revenueByEvent,
     };

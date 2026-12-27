@@ -10,6 +10,14 @@ vi.mock("@/lib/prisma/prisma", () => ({
 
 import { prisma } from "@/lib/prisma/prisma";
 
+const canWrite = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/community/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/community/server")>()),
+  loadCommunityActor: vi.fn().mockResolvedValue({ id: "u1", isAdmin: false, adminId: null }),
+  loadCommunityEvent: vi.fn().mockResolvedValue({ id: 7, ownerId: null, endDate: new Date(), communityEnabled: true }),
+  assertCanWriteInCommunity: canWrite,
+}));
+
 const getSessionMock = vi.fn();
 vi.mock("@/lib/auth/session", () => ({ getSession: () => getSessionMock() }));
 
@@ -27,7 +35,17 @@ function makeReq(q?: string): NextRequest {
 }
 
 describe("GET /api/community/events/[eventId]/mention-suggestions", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); canWrite.mockResolvedValue(undefined); });
+
+  it("refuses callers who cannot post in the community (#190)", async () => {
+    getSessionMock.mockReturnValue({ user: { id: "outsider" } });
+    const { CommunityError } = await import("@/lib/community/server");
+    canWrite.mockRejectedValue(new CommunityError(403, "Only attendees can post in this event community"));
+
+    const res = await GET(makeReq("al"), PARAMS);
+    expect(res.status).toBe(403);
+    expect(p.user.findMany).not.toHaveBeenCalled();
+  });
 
   it("returns 401 without session", async () => {
     getSessionMock.mockReturnValue(null);

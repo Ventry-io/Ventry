@@ -18,7 +18,7 @@ interface GiphyPickerProps {
 export default function GiphyPicker({ onSelect }: GiphyPickerProps) {
   const [query, setQuery] = useState("");
   const [gifs, setGifs] = useState<IGif[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -26,8 +26,6 @@ export default function GiphyPicker({ onSelect }: GiphyPickerProps) {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     if (!query.trim()) {
-      setLoading(true);
-      setError(null);
       fetch("/api/community/giphy/search?limit=20")
         .then(r => r.json())
         .then((payload: { gifs?: IGif[] }) => { setGifs(payload.gifs ?? []); })
@@ -68,7 +66,13 @@ export default function GiphyPicker({ onSelect }: GiphyPickerProps) {
         size="small"
         placeholder="Search Giphy..."
         value={query}
-        onChange={e => setQuery(e.target.value)}
+        onChange={e => {
+          setQuery(e.target.value);
+          if (!e.target.value.trim()) {
+            setLoading(true);
+            setError(null);
+          }
+        }}
         InputProps={{
           startAdornment: (
             <InputAdornment position="start">

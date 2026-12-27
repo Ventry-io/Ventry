@@ -59,18 +59,20 @@ async function EditEventPageContent({
     products: event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct['type'],
         capacity: p.capacity,
-        soldCount: p.soldCount
+        soldCount: p.soldCount,
+        minOccupants: p.minOccupants,
+        maxOccupants: p.maxOccupants
     })),
     stayPolicy: normalizeStayPolicy(
       event.stayPolicy,
       event.products.map(p => ({
         id: p.id,
         name: p.name,
-        price: p.price,
+        priceCents: p.priceCents,
         description: p.description,
         type: p.type as SerializedProduct['type'],
         capacity: p.capacity,
@@ -83,5 +85,5 @@ async function EditEventPageContent({
     schedule: (event.schedule as unknown as SerializedEvent["schedule"]) || [],
   };
 
-  return <EditEventClient event={serializedEvent} />;
+  return <EditEventClient event={serializedEvent} canWrite={authResult.canWrite} />;
 }

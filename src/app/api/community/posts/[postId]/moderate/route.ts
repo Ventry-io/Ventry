@@ -1,4 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { appUrl } from "@/lib/app-url";
+import { unsubscribeLinks } from "@/lib/communications/unsubscribe";
 import { ModerationAction, NotificationType, PostStatus } from "@/generated/prisma";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
 import { softDeletePost } from "@/lib/community/server";
@@ -38,7 +40,7 @@ export async function POST(
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }
 
-  const auth = await checkEventAdminAuth(post.eventId, req.headers);
+  const auth = await checkEventAdminAuth(post.eventId, req.headers, "COMMUNITY", true);
   if (!auth.authorized || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: 403 });
   }
@@ -90,7 +92,7 @@ export async function POST(
   ]);
 
   if (action === "approve") {
-    const baseUrl = process.env.BETTER_AUTH_URL ?? "";
+    const baseUrl = appUrl();
     const eventPath = `/events/${post.eventId}#post-${post.id}`;
 
     createNotification(
@@ -161,7 +163,7 @@ async function sendCommunityDigest(
   await Promise.allSettled(
     registrations.map(async (reg) => {
       const { email, name } = reg.user;
-      const unsubscribeUrl = `${baseUrl}/api/community/unsubscribe?registrationId=${reg.id}`;
+      const unsubscribeUrl = unsubscribeLinks(baseUrl, reg.id, "community").page;
       const html = await renderComponentToHTML(CommunityDigestMail, {
         userName: name ?? "Attendee",
         eventName: event.name,

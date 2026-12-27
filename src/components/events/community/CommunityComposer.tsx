@@ -1,6 +1,6 @@
 "use client";
 
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useId, useState } from "react";
 import {
   Alert,
   Box,
@@ -81,6 +81,7 @@ interface CommunityComposerProps {
 }
 
 export default function CommunityComposer({ eventId, disabledReason, onPostCreated }: CommunityComposerProps) {
+  const feedbackTypeLabelId = useId();
   const [content, setContent] = useState("");
   const [imageDrafts, setImageDrafts] = useState<ImageDraft[]>([]);
   const [videoDrafts, setVideoDrafts] = useState<VideoDraft[]>([]);
@@ -92,7 +93,7 @@ export default function CommunityComposer({ eventId, disabledReason, onPostCreat
 
   const resetDrafts = () => {
     setContent("");
-    imageDrafts.forEach(draft => URL.revokeObjectURL(draft.previewUrl));
+    for (const draft of imageDrafts) URL.revokeObjectURL(draft.previewUrl);
     setImageDrafts([]);
     setVideoDrafts([]);
     setFeedbackDrafts([]);
@@ -289,7 +290,7 @@ export default function CommunityComposer({ eventId, disabledReason, onPostCreat
                       aspectRatio: "4 / 3",
                       overflow: "hidden",
                       borderRadius: 1,
-                      bgcolor: "grey.100",
+                      bgcolor: "var(--liner)",
                     }}
                   >
                     <Box
@@ -345,9 +346,9 @@ export default function CommunityComposer({ eventId, disabledReason, onPostCreat
               </Stack>
               <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
                 <FormControl sx={{ minWidth: { xs: "100%", sm: 220 } }}>
-                  <InputLabel id="community-feedback-type-label">Feedback type</InputLabel>
+                  <InputLabel id={feedbackTypeLabelId}>Feedback type</InputLabel>
                   <Select
-                    labelId="community-feedback-type-label"
+                    labelId={feedbackTypeLabelId}
                     label="Feedback type"
                     value={draft.feedbackType}
                     onChange={event =>

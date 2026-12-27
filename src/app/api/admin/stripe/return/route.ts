@@ -1,7 +1,7 @@
-import { type NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { appUrl } from "@/lib/app-url";
 
-export async function GET(req: NextRequest) {
-    const url = new URL(req.url);
-    const origin = url.origin;
-    return NextResponse.redirect(`${origin}/admin/settings?stripe=connected`);
+// Fixed base URL, not the request's Host header (spoofable behind some proxies).
+export function GET() {
+    return NextResponse.redirect(`${appUrl()}/admin/settings?stripe=connected`);
 }

@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { AdminInvitationStatus } from "@/generated/prisma";
 
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string; token: string }> },
 ) {
   const session = await getSession(await headers());
@@ -22,6 +22,10 @@ export async function POST(
       organizationId: true,
       invitedEmail: true,
       permissions: true,
+      accessLevel: true,
+      eventId: true,
+      departmentId: true,
+      role: true,
       status: true,
       expiresAt: true,
     },
@@ -56,27 +60,45 @@ export async function POST(
 
   const adminId = user.adminProfile.id;
 
-  await prisma.$transaction(async tx => {
+  const accepted = await prisma.$transaction(async tx => {
+    const claimed = await tx.adminInvitation.updateMany({
+      where: { id: invitation.id, status: AdminInvitationStatus.PENDING, expiresAt: { gt: new Date() } },
+      data: { status: AdminInvitationStatus.ACCEPTED, invitedAdminId: adminId },
+    });
+    if (!claimed.count) return false;
     // Check not already a member
-    const existing = await tx.adminOrganizationMembership.findUnique({
+    let membership = await tx.adminOrganizationMembership.findUnique({
       where: { adminId_organizationId: { adminId, organizationId: orgId } },
     });
 
-    if (!existing) {
-      await tx.adminOrganizationMembership.create({
+    if (!membership) {
+      membership = await tx.adminOrganizationMembership.create({
         data: {
           adminId,
           organizationId: orgId,
           permissions: invitation.permissions,
+          accessLevel: invitation.accessLevel,
         },
       });
     }
 
-    await tx.adminInvitation.update({
-      where: { id: invitation.id },
-      data: { status: AdminInvitationStatus.ACCEPTED, invitedAdminId: adminId },
-    });
+    if (invitation.eventId) {
+      await tx.crewAssignment.upsert({
+        where: { eventId_membershipId: { eventId: invitation.eventId, membershipId: membership.id } },
+        create: {
+          eventId: invitation.eventId,
+          membershipId: membership.id,
+          departmentId: invitation.departmentId,
+          role: invitation.role,
+        },
+        update: { departmentId: invitation.departmentId, role: invitation.role },
+      });
+    }
+
+    return true;
   });
+
+  if (!accepted) return NextResponse.json({ error: "Invitation is no longer pending or has expired" }, { status: 409 });
 
   return NextResponse.json({ success: true });
 }

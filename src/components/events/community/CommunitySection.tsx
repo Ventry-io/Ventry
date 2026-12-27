@@ -65,38 +65,33 @@ export default function CommunitySection({
     return null;
   }, [communityOpenAfterEnd, currentUserId, eventEnded]);
 
-  const loadPosts = useCallback(async (cursor?: string | null) => {
-    cursor ? setLoadingMore(true) : setLoading(true);
-    setError(null);
-
-    try {
-      const params = new URLSearchParams({
-        eventId: String(eventId),
-        limit: "10",
-      });
-      if (cursor) {
-        params.set("cursor", cursor);
-      }
-
-      const response = await fetch(`/api/community/posts?${params.toString()}`);
-      const payload = (await response.json().catch(() => null)) as {
-        posts?: CommunityPostView[];
-        nextCursor?: string | null;
-        error?: unknown;
-      } | null;
-
-      if (!response.ok || !payload?.posts) {
-        throw new Error(getErrorMessage(payload, "Failed to load community posts"));
-      }
-
-      const loadedPosts = payload.posts;
-      setPosts(current => cursor ? [...current, ...loadedPosts] : loadedPosts);
-      setNextCursor(payload.nextCursor || null);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "Failed to load community posts");
-    } finally {
-      cursor ? setLoadingMore(false) : setLoading(false);
+  const loadPosts = useCallback((cursor?: string | null) => {
+    const params = new URLSearchParams({
+      eventId: String(eventId),
+      limit: "10",
+    });
+    if (cursor) {
+      params.set("cursor", cursor);
     }
+
+    return fetch(`/api/community/posts?${params.toString()}`)
+      .then(async (response) => {
+        const payload = (await response.json().catch(() => null)) as {
+          posts?: CommunityPostView[];
+          nextCursor?: string | null;
+          error?: unknown;
+        } | null;
+
+        if (!response.ok || !payload?.posts) {
+          throw new Error(getErrorMessage(payload, "Failed to load community posts"));
+        }
+
+        const loadedPosts = payload.posts;
+        setPosts(current => cursor ? [...current, ...loadedPosts] : loadedPosts);
+        setNextCursor(payload.nextCursor || null);
+      })
+      .catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Failed to load community posts"))
+      .finally(() => cursor ? setLoadingMore(false) : setLoading(false));
   }, [eventId]);
 
   useEffect(() => {
@@ -299,7 +294,11 @@ export default function CommunitySection({
         {nextCursor ? (
           <Button
             variant="outlined"
-            onClick={() => void loadPosts(nextCursor)}
+            onClick={() => {
+              setLoadingMore(true);
+              setError(null);
+              void loadPosts(nextCursor);
+            }}
             disabled={loadingMore}
             sx={{ alignSelf: "center" }}
           >

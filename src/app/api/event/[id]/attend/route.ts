@@ -1,10 +1,27 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { getSession } from "@/lib/auth/session";
-import { findHotelByRoomProductId, normalizeStayPolicy, resolveStayFee } from "@/lib/events/accommodation";
+import { normalizeStayPolicy } from "@/lib/events/accommodation";
 import { Prisma } from "@/generated/prisma";
 import { decrementProductStock, getOrInitProductStock, incrementProductStock } from "@/lib/redis";
 import { countActiveRegistrations, releaseExpiredPendingRegistrations } from "@/lib/events/registration-capacity";
+import { hasCheckInIdentity, hasBillingAddress } from "@/lib/user/profile-completion";
+import { getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
+import { registrationPreferencesSchema, resolveStay, selectionError } from "@/lib/events/registration-selection";
+import { z } from "zod";
+
+const attendBodySchema = z.object({
+    productIds: z.array(z.string()).max(100).optional(),
+    productId: z.string().optional(),
+    preferences: z.unknown().optional(),
+});
+
+/** A refusal the attendee can act on; everything else is reported as a plain 500. */
+class RegistrationRefused extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+    }
+}
 
 const availabilityEventInclude = {
     products: {
@@ -14,7 +31,7 @@ const availabilityEventInclude = {
             type: true,
             capacity: true,
             soldCount: true,
-            price: true,
+            priceCents: true,
         },
         orderBy: {
             createdAt: "asc" as const,
@@ -67,7 +84,7 @@ async function syncRegistrationTicketSequence() {
 }
 
 export async function GET(
-    _req: NextRequest,
+    req: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
@@ -76,8 +93,9 @@ export async function GET(
 
         await releaseExpiredPendingRegistrations(eventId);
 
-        const event = await prisma.event.findUnique({
-            where: { id: eventId },
+        // Same visibility as GET /api/event/[id]: drafts stay hidden from the public (#193).
+        const event = await prisma.event.findFirst({
+            where: visibleEventWhere(eventId, await getEventViewer(req.headers)),
             include: availabilityEventInclude
         }) as AvailabilityEvent | null;
 
@@ -87,7 +105,7 @@ export async function GET(
             id: p.id,
             name: p.name,
             type: p.type,
-            price: p.price,
+            priceCents: p.priceCents,
             capacity: p.capacity,
             sold: p.soldCount,
             remaining: p.capacity === null ? 'Unlimited' : Math.max(0, p.capacity - p.soldCount),
@@ -118,15 +136,31 @@ export async function POST(
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
+        const identity = await prisma.user.findUnique({
+            where: { id: session.user.id },
+            select: { legalName: true, addressLine1: true, addressCity: true, addressPostalCode: true, addressCountry: true },
+        });
+        if (!identity || !hasCheckInIdentity(identity) || !hasBillingAddress(identity)) {
+            return NextResponse.json({ error: "Add your legal name and billing address before booking a ticket." }, { status: 422 });
+        }
+
         const eventId = Number((await params).id);
         if (Number.isNaN(eventId)) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
 
         await releaseExpiredPendingRegistrations(eventId);
 
-        const body = await req.json();
+        const parsedBody = attendBodySchema.safeParse(await req.json().catch(() => null));
+        if (!parsedBody.success) {
+            return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+        }
+        const body = parsedBody.data;
         // Support both old format (single productId) and new format (productIds array)
-        const productIds: string[] = Array.from(new Set((body.productIds || (body.productId ? [body.productId] : [])).filter(Boolean)));
-        const { preferences } = body;
+        const productIds = Array.from(new Set((body.productIds ?? (body.productId ? [body.productId] : [])).filter(Boolean)));
+        const parsedPreferences = registrationPreferencesSchema.safeParse(body.preferences ?? {});
+        if (!parsedPreferences.success) {
+            return NextResponse.json({ error: "Invalid registration preferences" }, { status: 400 });
+        }
+        const preferences = parsedPreferences.data;
 
         if (productIds.length === 0) {
              return NextResponse.json({ error: "No products selected" }, { status: 400 });
@@ -143,17 +177,24 @@ export async function POST(
         if (event.registrationOpensAt && new Date() < new Date(event.registrationOpensAt)) {
             return NextResponse.json({ error: "Registration is not yet open" }, { status: 403 });
         }
+        if (event.endDate < new Date()) {
+            return NextResponse.json({ error: "This event has already ended" }, { status: 403 });
+        }
 
         // 2. Validate Products & Check Redis Availability
         const validProducts = event.products.filter(p => productIds.includes(p.id));
         if (validProducts.length !== productIds.length) {
              return NextResponse.json({ error: "One or more invalid products selected" }, { status: 400 });
         }
+        const selectionProblem = selectionError(validProducts, event);
+        if (selectionProblem) {
+            return NextResponse.json({ error: selectionProblem }, { status: 400 });
+        }
 
         // Categorize results
         const confirmedProductIds: string[] = [];
         const waitlistProductIds: string[] = [];
-        let totalAmount = 0;
+        let totalCents = 0;
 
         for (const product of validProducts) {
             if (product.capacity !== null) {
@@ -163,24 +204,32 @@ export async function POST(
                 if (hasStock) {
                     reservedItems.push(product.id);
                     confirmedProductIds.push(product.id);
-                    totalAmount += product.price;
+                    totalCents += product.priceCents;
                 } else {
                     if (!product.allowWaitlist) {
-                        throw new Error(`Product "${product.name}" is sold out.`);
+                        throw new RegistrationRefused(`Product "${product.name}" is sold out.`, 403);
                     }
                     waitlistProductIds.push(product.id);
                 }
             } else {
                 // Unlimited
                 confirmedProductIds.push(product.id);
-                totalAmount += product.price;
+                totalCents += product.priceCents;
             }
+        }
+
+        // A waitlisted ticket waitlists the whole booking: add-ons or a room alone must never confirm a registration.
+        if (validProducts.some(p => p.type === "TICKET" && waitlistProductIds.includes(p.id))) {
+            await Promise.all(reservedItems.map(id => incrementProductStock(id)));
+            reservedItems.length = 0;
+            waitlistProductIds.push(...confirmedProductIds.splice(0));
+            totalCents = 0;
         }
 
         const serializedProducts = event.products.map(product => ({
             id: product.id,
             name: product.name,
-            price: product.price,
+            priceCents: product.priceCents,
             description: product.description,
             type: product.type,
             capacity: product.capacity,
@@ -193,25 +242,11 @@ export async function POST(
             event.startDate,
             event.endDate
         );
-        const selectedAccommodationId =
-            preferences?.accommodationId ||
-            validProducts.find(product => product.type === "ACCOMMODATION")?.id;
-        const selectedRoom = validProducts.find(product => product.id === selectedAccommodationId);
-        const selectedHotel = findHotelByRoomProductId(
-            stayPolicy,
-            selectedAccommodationId,
-            serializedProducts,
-            event.name,
-            event.startDate,
-            event.endDate
-        );
-
-        if (preferences?.earlyArrival && selectedHotel?.stayPolicy.earlyArrival.enabled) {
-            totalAmount += resolveStayFee(selectedHotel.stayPolicy.earlyArrival, selectedRoom?.price || 0);
-        }
-        if (preferences?.lateDeparture && selectedHotel?.stayPolicy.lateDeparture.enabled) {
-            totalAmount += resolveStayFee(selectedHotel.stayPolicy.lateDeparture, selectedRoom?.price || 0);
-        }
+        const stay = resolveStay(validProducts, preferences, { ...event, stayPolicy }, serializedProducts);
+        // Stay fees belong to the room: a waitlisted room adds none until it is confirmed.
+        // Stored on the registration so approval and check-in see them too (no payment row exists before approval).
+        const stayFeeCents = stay.accommodationId && confirmedProductIds.includes(stay.accommodationId) ? stay.feeCents : 0;
+        totalCents += stayFeeCents;
 
         const expiresAt = event.paymentDeadline;
         const requiresApprovalBeforePayment = Boolean(event.requireApproval);
@@ -235,20 +270,22 @@ export async function POST(
                 !existing.payments.some((payment) => payment.paymentStatus === "COMPLETED");
 
             if (existing && !canReuseExistingRegistration) {
-                 throw new Error("Already registered for this event");
+                 throw new RegistrationRefused("Already registered for this event", 409);
             }
 
             if (event.maxRegistrations && confirmedProductIds.length > 0) {
                 const activeRegistrationCount = await countActiveRegistrations(tx, eventId);
                 if (activeRegistrationCount >= event.maxRegistrations) {
-                    throw new Error("Registration is full");
+                    throw new RegistrationRefused("Registration is full", 403);
                 }
             }
 
             const isFullyWaitlisted = confirmedProductIds.length === 0 && waitlistProductIds.length > 0;
-            const status = isFullyWaitlisted ? 'WAITLISTED' : 'PENDING';
+            // Free and no approval needed: confirmed right away. As PENDING it would expire at the payment deadline.
+            const isFreeConfirmed = !isFullyWaitlisted && totalCents === 0 && !requiresApprovalBeforePayment;
+            const status = isFullyWaitlisted ? 'WAITLISTED' : isFreeConfirmed ? 'CONFIRMED' : 'PENDING';
             const selectedTicketId = validProducts.find((product) => product.type === "TICKET")?.id;
-            const nextExpiresAt = requiresApprovalBeforePayment ? null : expiresAt;
+            const nextExpiresAt = requiresApprovalBeforePayment || isFreeConfirmed ? null : expiresAt;
 
             if (canReuseExistingRegistration && existing) {
                 await tx.payment.updateMany({
@@ -282,8 +319,12 @@ export async function POST(
                     data: {
                         status,
                         expiresAt: nextExpiresAt,
+                        stayFeeCents,
                         preferences: {
                             ...preferences,
+                            accommodationId: stay.accommodationId,
+                            earlyArrival: stay.earlyArrival,
+                            lateDeparture: stay.lateDeparture,
                             productId: selectedTicketId,
                             productIds
                         } as Prisma.InputJsonValue
@@ -295,8 +336,12 @@ export async function POST(
                         eventId: eventId,
                         status: status,
                         expiresAt: nextExpiresAt,
+                        stayFeeCents,
                         preferences: {
                             ...preferences,
+                            accommodationId: stay.accommodationId,
+                            earlyArrival: stay.earlyArrival,
+                            lateDeparture: stay.lateDeparture,
                             productId: selectedTicketId,
                             productIds
                         } as Prisma.InputJsonValue
@@ -312,7 +357,7 @@ export async function POST(
                     data: {
                         registrationId: reg.id,
                         productId: pid,
-                        priceAtBooking: p.price
+                        priceAtBookingCents: p.priceCents
                     }
                 });
                 
@@ -324,7 +369,7 @@ export async function POST(
                     });
                     
                     if (updated.count === 0) {
-                        throw new Error(`System Error: Capacity mismatch for product ${p.name}. Please try again.`);
+                        throw new RegistrationRefused(`Product "${p.name}" just sold out. Please try again.`, 409);
                     }
                 } else {
                     await tx.product.update({
@@ -345,12 +390,12 @@ export async function POST(
             }
 
             let payment = null;
-              if (totalAmount > 0 && !isFullyWaitlisted && !requiresApprovalBeforePayment) {
+              if (totalCents > 0 && !isFullyWaitlisted && !requiresApprovalBeforePayment) {
                  payment = await tx.payment.create({
                     data: {
                         userId: session.user.id,
                         registrationId: reg.id,
-                        amount: totalAmount,
+                        amountCents: totalCents,
                         currency: 'EUR',
                         paymentStatus: 'PENDING',
                         paymentProvider: 'STRIPE'
@@ -398,9 +443,10 @@ export async function POST(
             }, { status: 409 });
         }
 
-        const message = error instanceof Error ? error.message : "Internal Server Error";
-        const status = message.includes("sold out") || message === "Registration is full" ? 403 : 500;
+        if (error instanceof RegistrationRefused) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+        }
 
-        return NextResponse.json({ error: message }, { status });
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

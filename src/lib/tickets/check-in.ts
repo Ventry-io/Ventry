@@ -1,8 +1,10 @@
 import type { Payment, Registration, RegistrationStatus } from "@/generated/prisma";
 
-export type CheckInEligibilityInput = Pick<Registration, "status" | "expiresAt" | "checkedInAt"> & {
+export type CheckInEligibilityInput = Pick<Registration, "status" | "expiresAt" | "checkedInAt" | "stayFeeCents"> & {
   payments: Array<Pick<Payment, "paymentStatus">>;
+  registrationItems: Array<{ priceAtBookingCents: number }>;
   scanOnce: boolean;
+  requireApproval: boolean;
 };
 
 export type CheckInEligibility = {
@@ -10,28 +12,46 @@ export type CheckInEligibility = {
   reason: string | null;
 };
 
+const no = (reason: string): CheckInEligibility => ({ eligible: false, reason });
+
+/**
+ * Allowlist, not blocklist (#181, #188): a ticket is valid only when the registration is confirmed or
+ * provably owes nothing. Old FAILED payments (cancel + re-register) are ignored; open PENDING ones block.
+ * Shared by the scanner, the offline snapshot and the attendee QR so all three agree.
+ */
 export function getCheckInEligibility(input: CheckInEligibilityInput): CheckInEligibility {
-  if (input.status === "CANCELLED") {
-    return { eligible: false, reason: "Registration is cancelled" };
-  }
+  if (input.scanOnce && input.checkedInAt) return no("Ticket was already checked in");
+  if (input.payments.some(payment => payment.paymentStatus === "PENDING")) return no("Payment is not complete");
 
-  if (input.status === "WAITLISTED") {
-    return { eligible: false, reason: "Registration is waitlisted" };
+  switch (input.status) {
+    case "CONFIRMED":
+      // Paid and then fully refunded (Stripe charge.refunded): the money went back, so the ticket goes too.
+      if (input.payments.some(payment => payment.paymentStatus === "REFUNDED") && !input.payments.some(payment => payment.paymentStatus === "COMPLETED")) {
+        return no("Payment was refunded");
+      }
+      return { eligible: true, reason: null };
+    case "APPROVED":
+    case "PENDING": {
+      if (input.status === "PENDING" && input.requireApproval) return no("Registration is awaiting approval");
+      if (input.expiresAt && input.expiresAt < new Date()) return no("Registration is expired");
+      // Free registration (nothing booked has a price, no stay fees): valid once approved or when no approval is needed.
+      // No payment row alone is not enough: paid bookings get theirs only at approval.
+      if (input.payments.length === 0) {
+        return input.stayFeeCents === 0 && input.registrationItems.every(item => item.priceAtBookingCents === 0)
+          ? { eligible: true, reason: null }
+          : no("Payment is not complete");
+      }
+      return input.payments.some(payment => payment.paymentStatus === "COMPLETED")
+        ? { eligible: true, reason: null }
+        : no("Payment is not complete");
+    }
+    case "CANCELLED":
+      return no("Registration is cancelled");
+    case "WAITLISTED":
+      return no("Registration is waitlisted");
+    default:
+      return no("Registration is not confirmed");
   }
-
-  if (input.expiresAt && input.status === "PENDING" && input.expiresAt < new Date()) {
-    return { eligible: false, reason: "Registration is expired" };
-  }
-
-  if (input.payments.some(payment => payment.paymentStatus === "PENDING" || payment.paymentStatus === "FAILED")) {
-    return { eligible: false, reason: "Payment is not complete" };
-  }
-
-  if (input.scanOnce && input.checkedInAt) {
-    return { eligible: false, reason: "Ticket was already checked in" };
-  }
-
-  return { eligible: true, reason: null };
 }
 
 export function isRegistrationStatus(value: string): value is RegistrationStatus {

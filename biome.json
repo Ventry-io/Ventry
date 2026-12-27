@@ -17,6 +17,9 @@
             "correctness": {
                 "noUnusedImports": "error",
                 "useHookAtTopLevel": "error"
+            },
+            "performance": {
+                "noImgElement": "off"
             }
         }
     },

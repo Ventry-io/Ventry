@@ -29,8 +29,12 @@ interface MockDbState {
 
 vi.mock('@/lib/prisma/prisma', () => {
   const prismaMock = {
+    user: {
+      findUnique: vi.fn(),
+    },
     event: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
     $transaction: vi.fn(),
     registration: {
@@ -60,7 +64,6 @@ vi.mock('@/lib/prisma/prisma', () => {
   };
   
   // Self-reference for transaction callback
-  // @ts-expect-error
   prismaMock.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => await callback(prismaMock));
 
   return { prisma: prismaMock };
@@ -70,7 +73,8 @@ import { prisma } from '@/lib/prisma/prisma';
 
 // Use a utility type for DeepMockProxy if available or build a compatible shape
 type MockPrismaClient = {
-  event: { findUnique: ReturnType<typeof vi.fn> };
+  user: { findUnique: ReturnType<typeof vi.fn> };
+  event: { findUnique: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
   registration: {
     findUnique: ReturnType<typeof vi.fn>;
@@ -165,7 +169,7 @@ describe('Capacity Limit Integration Test', () => {
           {
             id: PRODUCT_ID,
             name: 'Limited Product',
-            price: 100,
+            priceCents: 10000,
             capacity: CAPACITY,
             soldCount: 0, // Starts empty
             type: 'TICKET',
@@ -184,10 +188,18 @@ describe('Capacity Limit Integration Test', () => {
     };
 
     // Setup Prisma Mocks Behavior
+    prismaMock.user.findUnique.mockResolvedValue({
+      legalName: 'Jane Doe',
+      addressLine1: 'Main St 1',
+      addressCity: 'Berlin',
+      addressPostalCode: '10115',
+      addressCountry: 'DE',
+    });
     prismaMock.event.findUnique.mockImplementation(async () => {
       // Return fresh state every time
       return mockDb.event;
     });
+    prismaMock.event.findFirst.mockImplementation(async () => mockDb.event);
 
     prismaMock.registration.findUnique.mockImplementation(async ({ where }: { where: { userId_eventId: { userId: string, eventId: number } } }) => {
       const found = mockDb.registration.find(r => 
@@ -377,8 +389,7 @@ describe('Capacity Limit Integration Test', () => {
     req = createRegisterRequest(String(EVENT_ID), { productId: PRODUCT_ID });
     res = await POST(req, { params: Promise.resolve({ id: String(EVENT_ID) }) });
     
-    // Should fail (Error caught from transaction)
-    expect(res.status).toBe(500); // 500 because we threw "Already registered" inside transaction
+    expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error).toBe("Already registered for this event");
   });
@@ -420,5 +431,19 @@ describe('Capacity Limit Integration Test', () => {
     if (mockDb.event?.products[0]) {
         expect(mockDb.event.products[0].soldCount).toBe(1001);
     }
+  });
+
+  it('waitlists the whole booking when the ticket is sold out (no free add-on confirmation)', async () => {
+    const products = mockDb.event?.products ?? [];
+    products[0].soldCount = CAPACITY;
+    products.push({ id: 'addon-free', name: 'Free Add-on', priceCents: 0, capacity: null, soldCount: 0, type: 'ADDON', allowWaitlist: true });
+    getSessionMock.mockReturnValue({ user: { id: 'attacker' } });
+
+    const res = await POST(createRegisterRequest(String(EVENT_ID), { productIds: [PRODUCT_ID, 'addon-free'] }), { params: Promise.resolve({ id: String(EVENT_ID) }) });
+    const data = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(data.status).toBe('WAITLISTED');
+    expect(mockDb.registrationItem).toHaveLength(0);
   });
 });

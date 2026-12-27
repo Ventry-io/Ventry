@@ -31,6 +31,7 @@ describe("EventList", () => {
     const { rerender } = render(<EventList initialEvents={[eventOne]} />);
 
     expect(screen.getByText("Event One")).toBeInTheDocument();
+    expect(screen.getByLabelText("Application forms")).toHaveAttribute("href", "/admin/events/1/applications");
     expect(screen.queryByText("Event Two")).not.toBeInTheDocument();
 
     const eventTwo = makeEvent({ id: 2, name: "Event Two" });

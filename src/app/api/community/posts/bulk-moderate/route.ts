@@ -14,13 +14,13 @@ export async function POST(req: NextRequest) {
 
   const { eventId, postIds, action, reason } = parsed.data;
 
-  const auth = await checkEventAdminAuth(eventId, req.headers);
-  if (!auth.authorized) {
+  const auth = await checkEventAdminAuth(eventId, req.headers, "COMMUNITY", true);
+  if (!auth.authorized || !auth.user) {
     return NextResponse.json({ error: auth.error }, { status: 403 });
   }
 
   const actor = {
-    id: auth.user!.id,
+    id: auth.user.id,
     isAdmin: true,
     adminId: auth.adminId || null,
   };

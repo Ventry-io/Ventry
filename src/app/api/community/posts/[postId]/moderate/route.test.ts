@@ -243,6 +243,6 @@ describe("POST /api/community/posts/[postId]/moderate", () => {
       { params: Promise.resolve({ postId: "post-abc" }) },
     );
 
-    expect(mockedCheckEventAdminAuth).toHaveBeenCalledWith(42, expect.anything());
+    expect(mockedCheckEventAdminAuth).toHaveBeenCalledWith(42, expect.anything(), "COMMUNITY", true);
   });
 });

@@ -215,7 +215,7 @@ async function EventDetailPageContent({
 
   // Serialize event for client components. Explicitly drop server-only fields: this object reaches
   // client components, so everything in it ships in the RSC payload (attendee list, unpublished draft).
-  const { registrations: _registrations, pageDesignDraft: _draft, ownerId: _ownerId, lastDigestSentAt: _digest, ...publicEvent } = event;
+  const { registrations: _registrations, pageDesignDraft: _draft, ownerId: _ownerId, lastDigestSentAt: _digest, venueMap: _venueMap, ...publicEvent } = event;
   const serializedEvent: SerializedEvent = {
     ...publicEvent,
     startDate: event.startDate.toISOString(),

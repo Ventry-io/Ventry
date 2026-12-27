@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { Box } from "@mui/material";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
+import { mapRevision } from "@/lib/events/map-revision";
 import { prisma } from "@/lib/prisma/prisma";
 import { normalizeVenueMap } from "@/types/schemas/event/venue-map";
 import PageLoadingState from "@/components/common/PageLoadingState";
@@ -30,7 +31,7 @@ async function AdminVenueMapContent({ params }: { params: Promise<{ id: string }
   if (!event) notFound();
   return (
     <Box sx={{ py: 2 }}>
-      <VenueMapDesigner key={eventId} eventId={eventId} initial={normalizeVenueMap(event.venueMap)} address={event.location} canWrite={Boolean(auth.canWrite)} />
+      <VenueMapDesigner key={eventId} eventId={eventId} initial={normalizeVenueMap(event.venueMap)} revision={mapRevision(event.venueMap)} address={event.location} canWrite={Boolean(auth.canWrite)} />
     </Box>
   );
 }

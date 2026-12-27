@@ -169,3 +169,35 @@ it("counts walking steps but not a phone at rest", () => {
   const resting = createStepCounter();
   for (let time = 0; time < 5_000; time += 20) expect(resting(9.81 + 0.3 * Math.sin(time), time)).toBe(false);
 });
+
+describe("the work limit", () => {
+  const line = (id: string, points: [number, number][]) => ({ id, floorId: "g", points: points.map(([x, y]) => ({ x, y })) });
+
+  it("ends quickly for a small floor full of crowded walkways and overlapping rooms", () => {
+    const noise = (seed: number) => Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1;
+    const square = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+    const crowded: VenueMap = {
+      ...hotel, connectors: [], floors: [{ ...floor("g", "Ground floor"), widthMeters: 1 }], locations: [at("Lobby"), at("Bar")],
+      paths: Array.from({ length: 500 }, (_, path) => line(`p${path}`, Array.from({ length: 4 }, (_, index) => [noise(path * 8 + index), noise(path * 8 + index + 4)]))),
+      rooms: Array.from({ length: 300 }, (_, index) => ({ id: `r${index}`, floorId: "g", name: "", locationId: "Lobby", points: square, doors: [] })),
+    };
+    const start = performance.now();
+    unreachableLocations(crowded);
+    findIndoorRoute(crowded, at("Lobby"), at("Bar"));
+    // Took more than 20 seconds without the limit.
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
+  it("leaves room for a large hall with 1,960 walkway points", () => {
+    // 28 aisles in each direction, 35 points each, all of them crossing.
+    const steps = Array.from({ length: 35 }, (_, index) => index / 34);
+    const aisles = Array.from({ length: 28 }, (_, index) => (index + 0.5) / 28);
+    const hall: VenueMap = {
+      ...hotel, connectors: [], floors: [{ ...floor("g", "Hall"), widthMeters: 300 }],
+      locations: [place("A", "g", 0.01, aisles[0]), place("B", "g", 0.99, aisles[27])],
+      paths: aisles.flatMap((aisle, index) => [line(`h${index}`, steps.map(step => [step, aisle])), line(`v${index}`, steps.map(step => [aisle, step]))]),
+    };
+    expect(unreachableLocations(hall)).toEqual([]);
+    expect(findIndoorRoute(hall, hall.locations[0], hall.locations[1])).not.toBeNull();
+  });
+});

@@ -91,8 +91,9 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
   const canFinish = tool === "room" ? draft.length > 2 && bigEnough(draft) : draft.length > 1;
   const isEmpty = !floor.url && ![...map.rooms, ...map.locations, ...map.paths].some(item => item.floorId === floor.id);
   // Compares all walkways with each other, so it may lag behind while typing or dragging.
-  const settled = useDeferredValue(map);
-  const cutOff = useMemo(() => settled.paths.length ? unreachableLocations(settled) : [], [settled]);
+  // Null while the server renders: this work belongs in the organizer's browser.
+  const settled = useDeferredValue<VenueMapData | null>(map, null);
+  const cutOff = useMemo(() => settled?.paths.length ? unreachableLocations(settled) : [], [settled]);
 
   const plan = useMemo(() => ({ url: floor.url, lat: 0, lng: 0, widthMeters: floor.widthMeters || 1, aspect: floor.aspect, rotation: 0 }), [floor]);
   const pins = useMemo(() => [

@@ -152,7 +152,18 @@ export function crossing(a: Local, b: Local, c: Local, d: Local): Local | null {
 
 type Node = { floorId: string; at: Local; connector?: string };
 
+/**
+ * Real buildings need a few hundred links. Without a limit, a small map with crowded lines or overlapping rooms creates
+ * millions and freezes the browser. What is left out shows up as "not connected" in the designer.
+ */
+const MAX_WORK = 20_000;
+
 class Graph {
+  private work = 0;
+  /** Counts one generated link or wall check. False when the map has used up its share. */
+  spend() {
+    return ++this.work <= MAX_WORK;
+  }
   nodes = new Map<string, Node>();
   edges = new Map<string, { to: string; cost: number }[]>();
   add(key: string, node: Node) {
@@ -221,6 +232,7 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: Ancho
     for (const other of segments.slice(index + 1)) {
       const point = crossing(one.a, one.b, other.a, other.b);
       if (point) {
+        if (!graph.spend()) return;
         one.cuts.push(point);
         other.cuts.push(point);
         continue;
@@ -230,6 +242,7 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: Ancho
           const near = closestOnSegment(end, segment.a, segment.b);
           const gap = distance(end, near);
           if (gap > JOIN_METERS) continue;
+          if (!graph.spend()) return;
           segment.cuts.push(near);
           graph.link(node(end), node(near), gap);
         }
@@ -246,7 +259,7 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: Ancho
     for (const segment of segments) {
       const near = closestOnSegment(anchor.at, segment.a, segment.b);
       const gap = distance(anchor.at, near);
-      if (gap < best.gap && !(strict && (gap > DOOR_METERS || throughWall(anchor, near)))) best = { segment, near, gap };
+      if (gap < best.gap && !(strict && (gap > DOOR_METERS || !graph.spend() || throughWall(anchor, near)))) best = { segment, near, gap };
     }
     if (best.gap === Number.POSITIVE_INFINITY) continue;
     best.segment.cuts.push(best.near);
@@ -264,8 +277,15 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: Ancho
     };
     const doors = ends.filter(contains).map(end => toLocal(floor, end));
     doors.forEach((door, index) => {
-      for (const other of doors.slice(index + 1)) graph.link(node(door), node(other), distance(door, other) + ROOM_DETOUR_METERS);
-      for (const { key, spot, at } of anchors) if (isInside(room.points, spot)) graph.link(key, node(door), distance(at, door));
+      for (const other of doors.slice(index + 1)) {
+        if (!graph.spend()) return;
+        graph.link(node(door), node(other), distance(door, other) + ROOM_DETOUR_METERS);
+      }
+      for (const { key, spot, at } of anchors) {
+        if (!isInside(room.points, spot)) continue;
+        if (!graph.spend()) return;
+        graph.link(key, node(door), distance(at, door));
+      }
     });
   }
   for (const { a, cuts } of segments) {

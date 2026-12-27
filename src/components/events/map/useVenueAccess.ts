@@ -72,7 +72,7 @@ export function useVenueAccess(eventId: number, map: VenueMap, sessions: MapSess
     /** Without a connection, the map from the page still works. Returns false if the event is gone. */
     const load = async () => {
       try {
-        const response = await fetch(`/api/event/${eventId}/venue-map`, { cache: "no-store", signal: AbortSignal.any([ended.signal, AbortSignal.timeout(LOAD_MS)]) });
+        const response = await fetch(`/api/event/${eventId}/venue-map`, { cache: "no-cache", signal: AbortSignal.any([ended.signal, AbortSignal.timeout(LOAD_MS)]) });
         if (response.status === 404) return false;
         if (!response.ok) return true;
         const fresh = await response.json() as Published;

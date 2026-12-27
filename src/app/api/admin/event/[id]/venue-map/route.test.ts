@@ -2,11 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mocks = vi.hoisted(() => ({ access: vi.fn(), update: vi.fn() }));
+const mocks = vi.hoisted(() => ({ access: vi.fn(), find: vi.fn(), update: vi.fn() }));
 vi.mock("@/lib/auth/admin", () => ({ forbiddenResponse: () => Response.json({ error: "Forbidden" }, { status: 403 }) }));
 vi.mock("@/lib/auth/event-admin", () => ({ checkEventAdminAuth: mocks.access }));
-vi.mock("@/lib/prisma/prisma", () => ({ prisma: { event: { update: mocks.update } } }));
+vi.mock("@/lib/prisma/prisma", () => ({ prisma: { event: { findUnique: mocks.find, updateMany: mocks.update } } }));
 
+import { mapRevision } from "@/lib/events/map-revision";
 import { PUT } from "./route";
 
 const gate = { id: "gate", name: "Gate", description: "", lat: 48.78, lng: 9.18 };
@@ -20,14 +21,18 @@ const corner = { id: "corner", floorId: "ground", x: 0, y: 0, lat: 48.78, lng: 9
 const area = { id: "site", points: [{ lat: 48.77, lng: 9.17 }, { lat: 48.77, lng: 9.19 }, { lat: 48.79, lng: 9.18 }] };
 const boundary = { confirmed: true, areas: [area], excluded: [{ ...area, id: "yard" }] };
 const map = { floors: [ground], locations: [stage], rooms: [room, { ...room, id: "storage", name: "Storage", locationId: null }], paths: [corridor], connectors: [stairs], gps: { rotation: 15, points: [corner] }, boundary, outdoor: { plan, locations: [gate] } };
-const call = (body: unknown, id = "7") => PUT(
-  new NextRequest(`https://local.dev:3443/api/admin/event/${id}/venue-map`, { method: "PUT", body: JSON.stringify(body) }),
+const stored = { floors: [], locations: [] };
+const revision = mapRevision(stored);
+const call = (body: object, id = "7") => PUT(
+  new NextRequest(`https://local.dev:3443/api/admin/event/${id}/venue-map`, { method: "PUT", body: JSON.stringify({ revision, ...body }) }),
   { params: Promise.resolve({ id }) },
 );
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.access.mockResolvedValue({ authorized: true });
+  mocks.find.mockResolvedValue({ venueMap: stored });
+  mocks.update.mockResolvedValue({ count: 1 });
 });
 
 describe("PUT /api/admin/event/[id]/venue-map", () => {
@@ -39,8 +44,31 @@ describe("PUT /api/admin/event/[id]/venue-map", () => {
   });
 
   it("stores a valid map", async () => {
-    expect((await call({ map })).status).toBe(200);
-    expect(mocks.update.mock.calls[0][0]).toMatchObject({ where: { id: 7 }, data: { venueMap: map } });
+    const response = await call({ map });
+    expect(response.status).toBe(200);
+    expect((await response.json()).revision).toBe(mapRevision(map));
+    expect(mocks.update).toHaveBeenCalledWith({ where: { id: 7, venueMap: { equals: stored } }, data: { venueMap: map } });
+  });
+
+  it("does not overwrite a map that has changed since the editor loaded it", async () => {
+    mocks.find.mockResolvedValue({ venueMap: { ...stored, rooms: [] } });
+    expect((await call({ map })).status).toBe(409);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a conflict when another save wins at the same moment", async () => {
+    mocks.update.mockResolvedValue({ count: 0 });
+    expect((await call({ map })).status).toBe(409);
+  });
+
+  it("requires the revision", async () => {
+    expect((await call({ map, revision: undefined })).status).toBe(422);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the event is gone", async () => {
+    mocks.find.mockResolvedValue(null);
+    expect((await call({ map })).status).toBe(404);
   });
 
   it.each([

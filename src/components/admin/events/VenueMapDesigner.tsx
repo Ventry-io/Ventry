@@ -12,12 +12,13 @@ import OutdoorMapDesigner from "./OutdoorMapDesigner";
 const withFloor = (map: VenueMap): VenueMap => map.floors.length ? map
   : { ...map, floors: [{ id: "ground", name: "Ground floor", url: null, widthMeters: 60, aspect: 0.6 }] };
 
-export default function VenueMapDesigner({ eventId, initial, address, canWrite }: {
-  eventId: number; initial: VenueMap; address: SerializedLocation | null; canWrite: boolean;
+export default function VenueMapDesigner({ eventId, initial, revision: loadedRevision, address, canWrite }: {
+  eventId: number; initial: VenueMap; /** Of the stored map that `initial` came from. */ revision: string; address: SerializedLocation | null; canWrite: boolean;
 }) {
   const [{ map, past }, setState] = useState(() => ({ map: withFloor(initial), past: [] as VenueMap[] }));
   const typedIn = useRef<Element | null>(null);
   const [saved, setSaved] = useState(() => JSON.stringify(withFloor(initial)));
+  const [revision, setRevision] = useState(loadedRevision);
   const [area, setArea] = useState<"building" | "outside">("building");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ severity: "success" | "error"; text: string } | null>(null);
@@ -25,8 +26,9 @@ export default function VenueMapDesigner({ eventId, initial, address, canWrite }
   const dirty = current !== saved;
   const validation = VenueMapSchema.safeParse(map);
   // Compares all rooms with each other, so it may lag behind while typing or dragging.
-  const settled = useDeferredValue(map);
-  const problems = useMemo(() => navigationProblems(settled), [settled]);
+  // Null while the server renders: this work belongs in the organizer's browser.
+  const settled = useDeferredValue<VenueMap | null>(map, null);
+  const problems = useMemo(() => settled && navigationProblems(settled), [settled]);
 
   const change = (update: (old: VenueMap) => VenueMap) => {
     // Everything typed into one field is a single step for "Undo".
@@ -58,11 +60,12 @@ export default function VenueMapDesigner({ eventId, initial, address, canWrite }
   };
   const save = () => run(async () => {
     const response = await fetch(`/api/admin/event/${eventId}/venue-map`, {
-      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ map }),
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ map, revision }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(Array.isArray(data.error) ? data.error[0]?.message : data.error || "Saving failed");
     setSaved(current);
+    setRevision(data.revision);
     setMessage({ severity: "success", text: "Map saved. Visitors of the event page see it now." });
   });
 
@@ -78,10 +81,10 @@ export default function VenueMapDesigner({ eventId, initial, address, canWrite }
     {!canWrite && <Alert severity="info">You have read-only access to this event.</Alert>}
     {message && <Alert severity={message.severity} onClose={() => setMessage(null)}>{message.text}</Alert>}
     {!validation.success && <Alert severity="warning">{validation.error.issues[0].message}</Alert>}
-    {problems.length > 0 ? <Alert severity="info">
+    {problems && (problems.length > 0 ? <Alert severity="info">
       <Typography variant="body2">Navigation between sessions is not ready. You can save the map anyway.</Typography>
       <Box component="ul" aria-label="Missing for navigation" sx={{ m: 0, pl: 2.5 }}>{problems.map(problem => <li key={problem}>{problem}</li>)}</Box>
-    </Alert> : <Alert severity="success">Navigation between sessions is ready.</Alert>}
+    </Alert> : <Alert severity="success">Navigation between sessions is ready.</Alert>)}
     <Tabs value={area} onChange={(_, value) => setArea(value)} aria-label="Map area">
       <Tab value="building" label="Building" />
       <Tab value="outside" label="Outside" />

@@ -1,3 +1,4 @@
+import { renderToString } from "react-dom/server";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyVenueMap, VenueMapSchema } from "@/types/schemas/event/venue-map";
@@ -24,10 +25,10 @@ const save = async () => {
   await waitFor(() => expect(screen.getByText(/Map saved/)).toBeTruthy());
   return JSON.parse(request.mock.calls.at(-1)?.[1].body).map;
 };
-const show = (canWrite = true) => render(<VenueMapDesigner eventId={7} initial={emptyVenueMap()} address={null} canWrite={canWrite} />);
+const show = (canWrite = true) => render(<VenueMapDesigner eventId={7} revision="r1" initial={emptyVenueMap()} address={null} canWrite={canWrite} />);
 
 beforeEach(() => {
-  request.mockReset().mockImplementation(async () => Response.json({}));
+  request.mockReset().mockImplementation(async () => Response.json({ revision: "r2" }));
   vi.stubGlobal("fetch", request);
 });
 afterEach(() => {
@@ -41,6 +42,27 @@ describe("VenueMapDesigner", () => {
     show();
     expect(screen.getByRole("tab", { name: "Ground floor" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Save map" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("leaves the slow navigation check to the browser", () => {
+    const html = renderToString(<VenueMapDesigner eventId={7} revision="r1" initial={emptyVenueMap()} address={null} canWrite />);
+    expect(html).toContain("Venue map");
+    expect(html).not.toContain("Navigation between sessions");
+    show();
+    expect(screen.getByText(/Navigation between sessions is not ready/)).toBeTruthy();
+  });
+
+  it("sends the revision it last saw, and keeps the changes when someone else was faster", async () => {
+    show();
+    click("Add floor");
+    await save();
+    expect(JSON.parse(request.mock.calls[0][1].body).revision).toBe("r1");
+    click("Add floor");
+    request.mockResolvedValueOnce(Response.json({ error: "Someone else has changed this map" }, { status: 409 }));
+    click("Save map");
+    await waitFor(() => expect(screen.getByText(/Someone else has changed this map/)).toBeTruthy());
+    expect(JSON.parse(request.mock.calls[1][1].body).revision).toBe("r2");
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
   });
 
   it("builds two floors with a location, joined walkways and stairs", async () => {
@@ -285,7 +307,7 @@ describe("VenueMapDesigner", () => {
   });
 
   it("offers the outline of a site plan as a draft, without confirming it", async () => {
-    render(<VenueMapDesigner eventId={7} initial={{ ...emptyVenueMap(), outdoor: { plan: { url: "https://example.com/plan.png", aspect: 0.5, lat: 0, lng: 0, widthMeters: 100, rotation: 0 }, locations: [] } }} address={null} canWrite />);
+    render(<VenueMapDesigner eventId={7} revision="r1" initial={{ ...emptyVenueMap(), outdoor: { plan: { url: "https://example.com/plan.png", aspect: 0.5, lat: 0, lng: 0, widthMeters: 100, rotation: 0 }, locations: [] } }} address={null} canWrite />);
     fireEvent.click(screen.getByRole("tab", { name: "Outside" }));
     click("Start with outline: Site plan");
     const { boundary } = await save();

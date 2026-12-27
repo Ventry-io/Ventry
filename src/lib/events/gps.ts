@@ -5,7 +5,11 @@ import type { Point } from "./navigation";
 export type GpsFix = Point & { accuracy: number };
 /** `outside` is the distance to the floor plan in meters, 0 on the plan. */
 export type GpsSpot = { floorId: string; x: number; y: number; at: Local; accuracy: number; outside: number };
-export type GpsReference = { locate: (fix: GpsFix, floorId: string) => GpsSpot | null };
+export type GpsReference = {
+  locate: (fix: GpsFix, floorId: string) => GpsSpot | null;
+  /** The other way round: where a spot of the plan is on the earth. */
+  toEarth: (floorId: string, spot: { x: number; y: number }) => Point;
+};
 export type GpsState =
   | { state: "none" | "direction" | "close" | "mismatch"; reference: null; planMeters?: number; earthMeters?: number }
   | { state: "ready"; reference: GpsReference; planMeters?: number; earthMeters?: number };
@@ -70,6 +74,14 @@ export function gpsState(map: VenueMap): GpsState {
   return {
     state: "ready", ...distances,
     reference: {
+      toEarth: (floorId, spot) => {
+        const at = onPlan(floorId, spot);
+        const [right, up] = [at[0] - plan[0], at[1] - plan[1]];
+        return {
+          lat: first.lat + (earth[1] + up * cos - right * sin) / METERS_PER_DEGREE,
+          lng: first.lng + (earth[0] + right * cos + up * sin) / east,
+        };
+      },
       locate: (fix, floorId) => {
         const floor = map.floors.find(({ id }) => id === floorId);
         if (!floor) return null;

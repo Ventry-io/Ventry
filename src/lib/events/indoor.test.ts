@@ -68,7 +68,7 @@ describe("calibrateStride", () => {
 describe("walkways drawn one by one", () => {
   const box = (id: string, left: number, top: number, right: number, bottom: number) => ({
     id: `room-${id}`, floorId: "g", name: id, locationId: id as string | null,
-    points: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }],
+    points: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }], doors: [],
   });
   const lobby = place("Lobby", "g", 0.5, 0.5);
   const [one, two] = [place("Panel 1", "g", 0.9, 0.5), place("Panel 2", "g", 0.1, 0.5)];
@@ -103,7 +103,7 @@ describe("walkways drawn one by one", () => {
 });
 
 describe("rooms", () => {
-  const room = (id: string, points: { x: number; y: number }[], floorId = "g") => ({ id, floorId, name: id, locationId: null, points });
+  const room = (id: string, points: { x: number; y: number }[], floorId = "g") => ({ id, floorId, name: id, locationId: null, points, doors: [] });
   const hall = room("hall", roomShape([{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.5 }]));
   const booth = room("booth", roomShape([{ x: 0.2, y: 0.2 }, { x: 0.3, y: 0.3 }]));
 

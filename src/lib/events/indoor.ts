@@ -1,4 +1,4 @@
-import type { VenueConnector, VenueFloor, VenueMap, VenueRoom } from "@/types/schemas/event/venue-map";
+import type { IndoorLocation, VenueConnector, VenueFloor, VenueMap, VenueRoom } from "@/types/schemas/event/venue-map";
 import type { Point, Position } from "./navigation";
 
 export type Spot = { floorId: string; x: number; y: number };
@@ -28,6 +28,11 @@ const ROOM_DETOUR_METERS = 20;
 const TURN_DEGREES = 40;
 const LANDMARK_METERS = 8;
 const SHORT_METERS = 5;
+
+/** An entrance, stairs or elevator this far from a walkway still counts as connected to it. */
+export const DOOR_METERS = 3;
+/** Where a door touches a wall. */
+const WALL_METERS = 0.3;
 
 const minus = (a: Local, b: Local): Local => [a[0] - b[0], a[1] - b[1]];
 const distance = (a: Local, b: Local) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -88,7 +93,7 @@ export function roomCenter(points: PlanSpot[]): PlanSpot {
   return { x: best.x, y: best.y };
 }
 
-const isInside = (points: PlanSpot[], { x, y }: PlanSpot) => crossings(points, y).filter(at => at < x).length % 2 === 1;
+export const isInside = (points: PlanSpot[], { x, y }: PlanSpot) => crossings(points, y).filter(at => at < x).length % 2 === 1;
 
 /** The room at a spot. The smallest one if rooms lie inside each other. */
 export function roomAt(rooms: VenueRoom[], floorId: string, spot: PlanSpot): VenueRoom | null {
@@ -118,6 +123,17 @@ export function moveCorner(points: PlanSpot[], index: number, to: PlanSpot): Pla
     : { x: point.x === from.x ? to.x : point.x, y: point.y === from.y ? to.y : point.y });
 }
 
+/** The spot on the outline of a room closest to `spot`, and how many meters lie between them. */
+export function onOutline(floor: VenueFloor, points: { x: number; y: number }[], spot: { x: number; y: number }): { spot: { x: number; y: number }; meters: number } {
+  const at = toLocal(floor, spot);
+  const line = points.map(point => toLocal(floor, point));
+  const near = line.map((corner, index) => closestOnSegment(at, corner, line[(index + 1) % line.length]));
+  const meters = near.map(([x, y]) => Math.hypot(x - at[0], y - at[1]));
+  const best = meters.indexOf(Math.min(...meters));
+  const [lng, lat] = localToPosition(near[best]);
+  return { spot: pointToSpot(floor, { lat, lng }), meters: meters[best] };
+}
+
 export function closestOnSegment(point: Local, a: Local, b: Local): Local {
   const [dx, dy] = minus(b, a);
   const squared = dx * dx + dy * dy;
@@ -125,7 +141,7 @@ export function closestOnSegment(point: Local, a: Local, b: Local): Local {
   return [a[0] + t * dx, a[1] + t * dy];
 }
 
-function crossing(a: Local, b: Local, c: Local, d: Local): Local | null {
+export function crossing(a: Local, b: Local, c: Local, d: Local): Local | null {
   const [r, s, q] = [minus(b, a), minus(d, c), minus(c, a)];
   const cross = r[0] * s[1] - r[1] * s[0];
   if (Math.abs(cross) < 1e-9) return null;
@@ -157,17 +173,17 @@ class Graph {
     for (const key of seen) for (const { to } of this.edges.get(key) ?? []) seen.add(to);
     return seen;
   }
-  /** Dijkstra. */
-  shortest(from: string, to: string): Node[] | null {
-    const cost = new Map([[from, 0]]);
+  /** Dijkstra, from the best of several starts to the best of several ends. */
+  shortest(from: string[], to: string[]): Node[] | null {
+    const cost = new Map(from.map(key => [key, 0]));
     const previous = new Map<string, string>();
-    const open = new Set([from]);
+    const open = new Set(from);
     while (open.size) {
       let current = "";
       for (const key of open) if (!current || (cost.get(key) ?? 0) < (cost.get(current) ?? 0)) current = key;
-      if (current === to) {
-        const keys = [to];
-        while (keys[0] !== from) keys.unshift(previous.get(keys[0]) as string);
+      if (to.includes(current)) {
+        const keys = [current];
+        for (let before = previous.get(current); before !== undefined; before = previous.get(before)) keys.unshift(before);
         return keys.map(key => this.nodes.get(key) as Node);
       }
       open.delete(current);
@@ -183,7 +199,11 @@ class Graph {
   }
 }
 
-function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: { key: string; spot: PlanSpot; at: Local }[]) {
+/** `room` is the one around an anchor that is not a door, so its own walls do not count. */
+type Anchor = { key: string; spot: PlanSpot; at: Local; room?: string };
+
+/** `strict` uses only what the organizer has drawn: no straight lines, no long jumps to a walkway, no ways through rooms. */
+function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: Anchor[], strict: boolean) {
   const node = (at: Local) => graph.add(`${floor.id}:${at[0].toFixed(2)}:${at[1].toFixed(2)}`, { floorId: floor.id, at });
   const segments = map.paths.filter(path => path.floorId === floor.id).flatMap(path => {
     const points = path.points.map(point => toLocal(floor, point));
@@ -191,6 +211,7 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: { key
   });
   // Without walkways only the direction is known.
   if (!segments.length) {
+    if (strict) return;
     anchors.forEach((a, index) => {
       for (const b of anchors.slice(index + 1)) graph.link(a.key, b.key, distance(a.at, b.at));
     });
@@ -215,19 +236,25 @@ function addFloor(graph: Graph, map: VenueMap, floor: VenueFloor, anchors: { key
       }
     }
   });
+  const walls = strict ? map.rooms.filter(room => room.floorId === floor.id).map(room => ({ id: room.id, outline: room.points.map(point => toLocal(floor, point)) })) : [];
+  const throughWall = (anchor: Anchor, to: Local) => walls.some(({ id, outline }) => id !== anchor.room && outline.some((a, index) => {
+    const hit = crossing(anchor.at, to, a, outline[(index + 1) % outline.length]);
+    return hit && distance(hit, anchor.at) > WALL_METERS && distance(hit, to) > WALL_METERS;
+  }));
   for (const anchor of anchors) {
     let best = { segment: segments[0], near: segments[0].a, gap: Number.POSITIVE_INFINITY };
     for (const segment of segments) {
       const near = closestOnSegment(anchor.at, segment.a, segment.b);
       const gap = distance(anchor.at, near);
-      if (gap < best.gap) best = { segment, near, gap };
+      if (gap < best.gap && !(strict && (gap > DOOR_METERS || throughWall(anchor, near)))) best = { segment, near, gap };
     }
+    if (best.gap === Number.POSITIVE_INFINITY) continue;
     best.segment.cuts.push(best.near);
     graph.link(anchor.key, node(best.near), best.gap);
   }
   // Walkways that end in the same room or at its walls connect through it, if visitors can go there.
   const ends = map.paths.filter(path => path.floorId === floor.id).flatMap(({ points }) => [points[0], points[points.length - 1]]);
-  for (const room of map.rooms) {
+  for (const room of strict ? [] : map.rooms) {
     if (room.floorId !== floor.id || !room.locationId) continue;
     const outline = room.points.map(point => toLocal(floor, point));
     const contains = (spot: PlanSpot) => {
@@ -259,16 +286,16 @@ function simplify(points: Local[]): Local[] {
   return far.gap < 0.75 ? [first, last] : [...simplify(points.slice(0, far.index + 1)).slice(0, -1), ...simplify(points.slice(far.index))];
 }
 
-function buildGraph(map: VenueMap, connectors: VenueConnector[], places: { key: string; spot: Spot }[]) {
+function buildGraph(map: VenueMap, connectors: VenueConnector[], places: { key: string; spot: Spot }[], strict = false) {
   const level = new Map(map.floors.map((floor, index) => [floor.id, index]));
   const graph = new Graph();
   for (const floor of map.floors) {
     const anchors = [
       ...places.filter(({ spot }) => spot.floorId === floor.id).map(({ key, spot }) => ({ key, spot, at: toLocal(floor, spot) })),
-      ...connectors.flatMap(({ id, stops }) => stops.filter(stop => stop.floorId === floor.id).map(stop => ({ key: `${id}/${floor.id}`, spot: stop, at: toLocal(floor, stop), connector: id }))),
+      ...connectors.flatMap(({ id, stops }) => stops.filter(stop => stop.floorId === floor.id).map(stop => ({ key: `${id}/${floor.id}`, spot: stop, at: toLocal(floor, stop), connector: id, room: roomAt(map.rooms, floor.id, stop)?.id }))),
     ];
-    for (const { key, spot: _, ...anchor } of anchors) graph.add(key, { floorId: floor.id, ...anchor });
-    addFloor(graph, map, floor, anchors);
+    for (const { key, spot: _, room: _room, ...anchor } of anchors as (Anchor & { connector?: string })[]) graph.add(key, { floorId: floor.id, ...anchor });
+    addFloor(graph, map, floor, anchors, strict);
   }
   for (const { id, kind, stops } of connectors) {
     stops.forEach((a, index) => {
@@ -321,14 +348,18 @@ function joinShort(maneuvers: Maneuver[]) {
 
 /** Shortest way through the building, computed in the browser. Null when no walkway connects the two. */
 export function findIndoorRoute(map: VenueMap, from: Spot, to: Spot & { id: string; name: string }, stepFree = false): IndoorRoute | null {
-  const level = new Map(map.floors.map((floor, index) => [floor.id, index]));
-  const levelOf = (floorId: string) => level.get(floorId) ?? 0;
-  const connectors = map.connectors.filter(connector => !stepFree || connector.kind === "elevator");
+  const connectors = usableConnectors(map, stepFree);
   const graph = buildGraph(map, connectors, [{ key: "from", spot: from }, { key: "to", spot: to }]);
   if (!graph.nodes.has("from") || !graph.nodes.has("to")) return null;
-  const nodes = graph.shortest("from", "to");
-  if (!nodes) return null;
+  const nodes = graph.shortest(["from"], ["to"]);
+  return nodes && { maneuvers: joinShort(maneuversOf(map, nodes, to)) };
+}
 
+const usableConnectors = (map: VenueMap, stepFree: boolean) => map.connectors.filter(({ kind }) => !stepFree || kind === "elevator");
+
+function maneuversOf(map: VenueMap, nodes: Node[], to: { id: string; name: string }) {
+  const level = new Map(map.floors.map((floor, index) => [floor.id, index]));
+  const levelOf = (floorId: string) => level.get(floorId) ?? 0;
   const maneuvers: Maneuver[] = [];
   let leg: Node[] = [];
   /** Without a floor change, the leg ends at the destination. */
@@ -368,7 +399,7 @@ export function findIndoorRoute(map: VenueMap, from: Spot, to: Spot & { id: stri
       break;
     }
     if (next.floorId === node.floorId) continue;
-    const connector = connectors.find(({ id }) => id === node.connector);
+    const connector = map.connectors.find(({ id }) => id === node.connector);
     const levels = levelOf(next.floorId) - levelOf(node.floorId);
     closeLeg({
       direction: levels > 0 ? "up" : "down",
@@ -378,7 +409,57 @@ export function findIndoorRoute(map: VenueMap, from: Spot, to: Spot & { id: stri
     });
     leg = [];
   }
-  return { maneuvers: joinShort(maneuvers) };
+  return maneuvers;
+}
+
+/** Where a place can be entered: the doors of its rooms. A place in the open, for example an info desk, is its own entrance. */
+export function entrancesOf(map: VenueMap, place: IndoorLocation): { rooms: VenueRoom[]; doors: Spot[] } {
+  const linked = map.rooms.filter(room => room.locationId === place.id);
+  const around = linked.length ? null : roomAt(map.rooms, place.floorId, place);
+  const rooms = around ? [around] : linked;
+  return {
+    rooms,
+    doors: rooms.length ? rooms.flatMap(room => room.doors.map(door => ({ floorId: room.floorId, ...door })))
+      : [{ floorId: place.floorId, x: place.x, y: place.y }],
+  };
+}
+
+const doorKeys = (map: VenueMap, place: IndoorLocation) => entrancesOf(map, place).doors.map((_, index) => `door ${place.id} ${index}`);
+
+/** Built once for every published map. A new map is a new object, so its network is never mixed with an old one. */
+const networks = new WeakMap<VenueMap, Map<boolean, Graph>>();
+
+/** Only the ways that the organizer has drawn, between the entrances of all places. */
+function doorNetwork(map: VenueMap, stepFree: boolean) {
+  const built = networks.get(map) ?? new Map<boolean, Graph>();
+  networks.set(map, built);
+  const known = built.get(stepFree);
+  if (known) return known;
+  const doors = map.locations.flatMap(place => entrancesOf(map, place).doors.map((spot, index) => ({ key: `door ${place.id} ${index}`, spot })));
+  const graph = buildGraph(map, usableConnectors(map, stepFree), doors, true);
+  built.set(stepFree, graph);
+  return graph;
+}
+
+/** Shortest way from any door of one place to any door of another. Null when the drawn ways do not connect them. */
+export function findDoorRoute(map: VenueMap, from: IndoorLocation, to: IndoorLocation, stepFree = false): IndoorRoute | null {
+  const nodes = doorNetwork(map, stepFree).shortest(doorKeys(map, from), doorKeys(map, to));
+  return nodes && { maneuvers: maneuversOf(map, nodes, to) };
+}
+
+/** Places that routes cannot use yet, by reason. */
+export function doorProblems(map: VenueMap) {
+  const graph = doorNetwork(map, false);
+  const withoutDoor = map.locations.filter(place => !doorKeys(map, place).length);
+  const isJoined = (key: string) => !!graph.edges.get(key)?.length;
+  const withoutWalkway = map.locations.filter(place => !withoutDoor.includes(place) && !doorKeys(map, place).some(isJoined));
+  const joined = map.locations.filter(place => !withoutDoor.includes(place) && !withoutWalkway.includes(place));
+  const groups = joined.map(place => {
+    const reached = new Set(doorKeys(map, place).flatMap(key => [...graph.reachable(key)]));
+    return joined.filter(other => doorKeys(map, other).some(key => reached.has(key)));
+  });
+  const main = groups.sort((a, b) => b.length - a.length)[0] ?? [];
+  return { withoutDoor, withoutWalkway, cutOff: joined.filter(place => !main.includes(place)) };
 }
 
 /** Where someone is who has done `done` maneuvers and walked `walked` meters toward the next one. */

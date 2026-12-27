@@ -35,9 +35,13 @@ interface ScheduleItem {
 interface EventScheduleProps {
   schedule: ScheduleItem[] | unknown;
   venueLocations: VenuePlace[];
+  /** Places on the street map, which have no route. */
+  outdoorIds?: string[];
+  /** Without a building plan there are no routes. */
+  hasRoutes?: boolean;
 }
 
-export default function EventSchedule({ schedule, venueLocations }: EventScheduleProps) {
+export default function EventSchedule({ schedule, venueLocations, outdoorIds = [], hasRoutes = false }: EventScheduleProps) {
   if (!Array.isArray(schedule) || schedule.length === 0) {
     return null;
   }
@@ -163,7 +167,7 @@ export default function EventSchedule({ schedule, venueLocations }: EventSchedul
                         )}
                       </Box>
                       
-                      {place && (
+                      {hasRoutes && !(place && outdoorIds.includes(place.id)) && (
                         <Button
                           href={`#go-${encodeURIComponent(item.key)}`}
                           aria-label={`Route to ${item.title}`}

@@ -15,9 +15,11 @@ const ground = { id: "ground", name: "Ground floor", url: "https://cdn.example.c
 const stage = { id: "stage", name: "Main stage", description: "", floorId: "ground", x: 0.5, y: 0.2 };
 const corridor = { id: "corridor", floorId: "ground", points: [{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }] };
 const stairs = { id: "stairs", kind: "stairs", name: "Stairs", stops: [{ floorId: "ground", x: 0.9, y: 0.5 }] };
-const room = { id: "hall", floorId: "ground", name: "", locationId: "stage", points: [{ x: 0.4, y: 0.1 }, { x: 0.6, y: 0.1 }, { x: 0.6, y: 0.3 }] };
+const room = { id: "hall", floorId: "ground", name: "", locationId: "stage", doors: [{ x: 0.5, y: 0.1 }], points: [{ x: 0.4, y: 0.1 }, { x: 0.6, y: 0.1 }, { x: 0.6, y: 0.3 }] };
 const corner = { id: "corner", floorId: "ground", x: 0, y: 0, lat: 48.78, lng: 9.18 };
-const map = { floors: [ground], locations: [stage], rooms: [room, { ...room, id: "storage", name: "Storage", locationId: null }], paths: [corridor], connectors: [stairs], gps: { rotation: 15, points: [corner] }, outdoor: { plan, locations: [gate] } };
+const area = { id: "site", points: [{ lat: 48.77, lng: 9.17 }, { lat: 48.77, lng: 9.19 }, { lat: 48.79, lng: 9.18 }] };
+const boundary = { confirmed: true, areas: [area], excluded: [{ ...area, id: "yard" }] };
+const map = { floors: [ground], locations: [stage], rooms: [room, { ...room, id: "storage", name: "Storage", locationId: null }], paths: [corridor], connectors: [stairs], gps: { rotation: 15, points: [corner] }, boundary, outdoor: { plan, locations: [gate] } };
 const call = (body: unknown, id = "7") => PUT(
   new NextRequest(`https://local.dev:3443/api/admin/event/${id}/venue-map`, { method: "PUT", body: JSON.stringify(body) }),
   { params: Promise.resolve({ id }) },
@@ -63,6 +65,14 @@ describe("PUT /api/admin/event/[id]/venue-map", () => {
     ["stairs to an unknown floor", { ...map, connectors: [{ ...stairs, stops: [{ floorId: "attic", x: 0, y: 0 }] }] }],
     ["stairs with two stops on one floor", { ...map, connectors: [{ ...stairs, stops: [stairs.stops[0], stairs.stops[0]] }] }],
     ["too many walkway points", { ...map, paths: [{ ...corridor, points: Array.from({ length: 2001 }, () => ({ x: 0, y: 0 })) }] }],
+    ["a room without the entrances field", { ...map, rooms: [{ ...room, doors: undefined }] }],
+    ["an entrance off the plan", { ...map, rooms: [{ ...room, doors: [{ x: 1.2, y: 0 }] }] }],
+    ["a map without the boundary field", { ...map, boundary: undefined }],
+    ["a boundary without a confirmation state", { ...map, boundary: { ...boundary, confirmed: undefined } }],
+    ["a boundary without an area", { ...map, boundary: { ...boundary, areas: [] } }],
+    ["a boundary area with two corners", { ...map, boundary: { ...boundary, areas: [{ ...area, points: area.points.slice(1) }] } }],
+    ["a boundary off the globe", { ...map, boundary: { ...boundary, areas: [{ ...area, points: [...area.points, { lat: 91, lng: 9 }] }] } }],
+    ["the same id for two boundary areas", { ...map, boundary: { ...boundary, excluded: [area] } }],
     ["a javascript: floor plan", { ...map, floors: [{ ...ground, url: "javascript:alert(1)" }] }],
     ["a javascript: site plan", { ...map, outdoor: { plan: { ...plan, url: "javascript:alert(1)" }, locations: [] } }],
   ])("rejects %s before writing", async (_name, broken) => {

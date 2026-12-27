@@ -38,6 +38,14 @@ describe("gpsState", () => {
     expect(locate(two, -20, 60)).toEqual({ x: 0.8, y: 0.3, outside: 0 });
   });
 
+  it("finds the same spot on the earth again", () => {
+    const { reference } = gpsState(map({ rotation: 30, points: [point("a", 0.2, 0.7)] }));
+    const spot = reference?.locate({ ...earth(12, 25), accuracy: 5 }, "g");
+    const back = spot && reference?.toEarth("g", spot);
+    expect(back?.lat).toBeCloseTo(earth(12, 25).lat, 8);
+    expect(back?.lng).toBeCloseTo(earth(12, 25).lng, 8);
+  });
+
   it("rejects points that are too close together or do not fit the plan", () => {
     const second = (at: { lat: number; lng: number }, x: number) => gpsState(map({ rotation: 0, points: [point("a", 0.2, 0.5), point("b", x, 0.5, at)] })).state;
     expect(second(earth(5, 0), 0.25)).toBe("close");

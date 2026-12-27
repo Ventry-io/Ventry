@@ -35,6 +35,8 @@ const oneFloor: VenueMap = {
   floors: [floor("g", "Ground floor")],
   locations: [{ id: "panel", name: "Panel room", description: "", floorId: "g", ...spot([30, 20]) }],
   paths: [{ id: "w", floorId: "g", points: WALK.map(spot) }],
+  // Far around the building. What happens at the boundary is tested in PanelNavigation.test.tsx.
+  boundary: { confirmed: true, areas: [{ id: "site", points: ([[-500, -500], [500, -500], [500, 500], [-500, 500]] as Meters[]).map(toEarth) }], excluded: [] },
   gps: { rotation: null, points: ([[-40, 30], [40, -30]] as Meters[]).map((at, index) => ({ id: `gps${index}`, floorId: "g", ...spot(at), ...toEarth(at) })) },
 };
 const twoFloors: VenueMap = {
@@ -76,6 +78,7 @@ function phone({ accuracy, seed }: { accuracy: number | null; seed: number }) {
     fix: (at: Meters) => {
       if (accuracy === null) return;
       error = [error[0] * 0.9 + random() * deviation * 0.436, error[1] * 0.9 + random() * deviation * 0.436];
+      vi.setSystemTime(clock);
       const { lat, lng } = toEarth([at[0] + error[0], at[1] + error[1]]);
       const position = { coords: { latitude: lat, longitude: lng, accuracy, speed: null, heading: null }, timestamp: clock } as unknown as GeolocationPosition;
       act(() => { for (const report of [...watches.values()]) report(position); });
@@ -114,7 +117,7 @@ function walk(device: ReturnType<typeof phone>, points: Meters[], stride: number
 
 function Page({ map }: { map: VenueMap }) {
   const [here, setHere] = useState<Here | null>(null);
-  return <AttendeeVenueMap map={map} selectedId="panel" onSelect={() => {}} here={here} onHere={setHere} sessions={[]} />;
+  return <AttendeeVenueMap eventId={7} map={map} selectedId="panel" onSelect={() => {}} here={here} onHere={setHere} sessions={[]} />;
 }
 
 beforeEach(() => {
@@ -124,6 +127,7 @@ beforeEach(() => {
   const geolocation = { watchPosition: (report: PositionCallback) => { watches.set(++id, report); return id; }, clearWatch: (watch: number) => watches.delete(watch) };
   vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { geolocation }));
   vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   Element.prototype.scrollIntoView = vi.fn();
@@ -135,11 +139,16 @@ afterEach(() => {
 });
 
 /** Finds the visitor at the entrance and starts the route. */
-function begin(map: VenueMap, device: ReturnType<typeof phone>) {
+async function begin(map: VenueMap, device: ReturnType<typeof phone>) {
   render(<Page map={map} />);
   click("Route");
-  if (map.floors.length > 1) click("Ground floor");
+  await act(async () => {});
+  // Passes the check that the visitor is in the venue, and is the start of the route.
   device.fix(WALK[0]);
+  if (map.floors.length > 1) {
+    click("Ground floor");
+    device.fix(WALK[0]);
+  }
   act(() => { vi.advanceTimersByTime(6000); });
   click("Start");
 }
@@ -153,32 +162,33 @@ describe("a simulated walk", () => {
   });
 
   // Nobody taps "Done, next step" here: GPS has to notice the turn.
-  it.each([[5, 3, 8], [10, 4, 12], [15, 5, 15]])("keeps the dot near the visitor with GPS that is accurate to %i m", (accuracy, mean, worst) => {
+  it.each([[5, 3, 8], [10, 4, 12], [15, 5, 15]])("keeps the dot near the visitor with GPS that is accurate to %i m", async (accuracy, mean, worst) => {
     // Short and long legs, while the app assumes 0.7 m per step.
-    const results = [0.55, 0.85].flatMap(stride => SEEDS.map(seed => {
+    const results: ReturnType<typeof walk>[] = [];
+    for (const [stride, seed] of [0.55, 0.85].flatMap(stride => SEEDS.map(seed => [stride, seed]))) {
       const device = phone({ accuracy, seed });
-      begin(oneFloor, device);
+      await begin(oneFloor, device);
       const result = walk(device, WALK, stride);
       expect(screen.getByRole("button", { name: "I'm there" })).toBeTruthy();
       cleanup();
-      return result;
-    }));
+      results.push(result);
+    }
     expect(average(results.map(result => result.mean))).toBeLessThan(mean);
     expect(Math.max(...results.map(result => result.worst))).toBeLessThan(worst);
   });
 
-  it("stops at the turn if GPS gets too weak, and goes on after a tap", () => {
+  it("stops at the turn if GPS gets too weak, and goes on after a tap", async () => {
     const device = phone({ accuracy: 25, seed: SEEDS[0] });
-    begin(oneFloor, device);
+    await begin(oneFloor, device);
     walk(device, WALK, 0.7);
     expect(Math.hypot(dot()[0] - 30, dot()[1] + 20)).toBeLessThan(1);
     click("Done, next step");
     expect(screen.getByRole("button", { name: "I'm there" })).toBeTruthy();
   });
 
-  it("waits at the stairs for the visitor and follows them on the next floor", () => {
+  it("waits at the stairs for the visitor and follows them on the next floor", async () => {
     const device = phone({ accuracy: 8, seed: SEEDS[0] });
-    begin(twoFloors, device);
+    await begin(twoFloors, device);
     walk(device, WALK, 0.7);
     // Waiting around at the stairs must not change the floor.
     for (let count = 0; count < 60; count++) device.fix([30, 20]);

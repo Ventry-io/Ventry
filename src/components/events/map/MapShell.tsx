@@ -3,8 +3,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Box, IconButton, Stack } from "@mui/material";
 import { Elevator, Flag, Stairs, Straight, TurnLeft, TurnRight, UTurnLeft } from "@mui/icons-material";
 
-export type MapSession = { key: string; title: string; time: string; locationId: string };
-
 const STEP_ICONS = { straight: Straight, left: TurnLeft, right: TurnRight, uturn: UTurnLeft, up: Stairs, down: Stairs, elevator: Elevator, arrive: Flag };
 export type StepDirection = keyof typeof STEP_ICONS;
 

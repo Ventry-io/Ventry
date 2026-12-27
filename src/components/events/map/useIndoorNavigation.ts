@@ -18,11 +18,12 @@ const announcement = ({ meters, instruction }: Maneuver) =>
 
 /**
  * Navigation inside a building, where GPS is weak. The visitor confirms every turn; in between, the phone counts
- * steps. With GPS points on the map, exact enough GPS positions correct the progress. All of it stays in the browser.
+ * steps. A route exists only while `allowed`, which the presence check decides. With GPS points on the map, exact
+ * enough GPS positions correct the progress. All of it stays in the browser.
  */
-export function useIndoorNavigation(map: VenueMap, destination: IndoorLocation | null, here: Here | null, setHere: (here: Here) => void, startsWithRoute: boolean, gps: GpsReference | null) {
+export function useIndoorNavigation(map: VenueMap, destination: IndoorLocation | null, here: Here | null, setHere: (here: Here) => void, allowed: boolean, gps: GpsReference | null) {
   const [stepFree, setStepFree] = useState(false);
-  const [phase, setPhase] = useState<"off" | "preview" | "navigating">(startsWithRoute ? "preview" : "off");
+  const [phase, setPhase] = useState<"off" | "preview" | "navigating">("off");
   const [done, setDone] = useState(0);
   const [walked, setWalked] = useState(0);
   const [voice, setVoice] = useState(false);
@@ -33,7 +34,7 @@ export function useIndoorNavigation(map: VenueMap, destination: IndoorLocation |
   /** Where on the current part of the route those steps began. */
   const countedFrom = useRef(0);
 
-  const route = useMemo(() => phase !== "off" && here && destination ? findIndoorRoute(map, here, destination, stepFree) : null, [phase, here, destination, map, stepFree]);
+  const route = useMemo(() => allowed && phase !== "off" && here && destination ? findIndoorRoute(map, here, destination, stepFree) : null, [allowed, phase, here, destination, map, stepFree]);
   const navigating = phase === "navigating" && !!route;
   const arrived = navigating && done >= route.maneuvers.length;
   const maneuver = navigating ? route.maneuvers[done] ?? null : null;
@@ -89,7 +90,8 @@ export function useIndoorNavigation(map: VenueMap, destination: IndoorLocation |
   }, [locating]);
 
   useWakeLock(counting);
-  useEffect(() => () => window.speechSynthesis?.cancel(), []);
+  // Also stops an announcement when the visitor leaves the venue.
+  useEffect(() => () => window.speechSynthesis?.cancel(), [allowed]);
 
   const reset = () => {
     steps.current = 0;

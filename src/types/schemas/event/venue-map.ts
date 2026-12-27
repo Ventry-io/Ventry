@@ -10,6 +10,9 @@ const spot = { x: z.number().min(0).max(1), y: z.number().min(0).max(1) };
 const place = { id, name: z.string().trim().min(1, "Every location needs a name").max(80), description: z.string().max(500) };
 const unique = (items: string[]) => new Set(items).size === items.length;
 
+/** One closed line on the street map. The last point connects to the first. */
+const BoundaryAreaSchema = z.object({ id, points: z.array(z.object(position).strict()).min(3).max(100) }).strict();
+
 const VenueLocationSchema = z.object({ ...place, ...position }).strict();
 
 /** Site plan laid over the street map: center, real width, height/width ratio and clockwise rotation. */
@@ -38,6 +41,8 @@ export const VenueMapSchema = z.object({
   rooms: z.array(z.object({
     id, floorId: id, name: z.string().trim().max(80), locationId: id.nullable(),
     points: z.array(z.object(spot).strict()).min(3).max(50),
+    /** Entrances. Routes between sessions start and end here. */
+    doors: z.array(z.object(spot).strict()).max(20),
   }).strict()).max(300),
   /** Walkways. Lines that cross or touch are connected. */
   paths: z.array(z.object({ id, floorId: id, points: z.array(z.object(spot).strict()).min(2) }).strict()).max(500)
@@ -54,6 +59,17 @@ export const VenueMapSchema = z.object({
     points: z.array(z.object({ id, floorId: id, ...spot, ...position }).strict()).min(1).max(2),
     rotation: z.number().min(0).max(360).nullable(),
   }).strict().nullable(),
+  /**
+   * Where visitors may use navigation, in real coordinates and independent of the floor plans. Several areas count
+   * together, `excluded` ones are cut out. Nothing is allowed until the organizer has confirmed the drawing.
+   */
+  boundary: z.object({
+    confirmed: z.boolean(),
+    areas: z.array(BoundaryAreaSchema).min(1).max(20),
+    excluded: z.array(BoundaryAreaSchema).max(20),
+  }).strict()
+    .refine(({ areas, excluded }) => [...areas, ...excluded].reduce((sum, area) => sum + area.points.length, 0) <= 400, "The venue boundary has too many points (400 at most)")
+    .nullable(),
   /** Optional street map part, for example for an open-air area or the way to the entrance. */
   outdoor: z.object({ plan: VenuePlanSchema.nullable(), locations: z.array(VenueLocationSchema).max(200) }).strict(),
 }).strict().superRefine((map, context) => {
@@ -61,6 +77,7 @@ export const VenueMapSchema = z.object({
   const fail = (message: string) => context.addIssue({ code: "custom", message });
   if (floors.size !== map.floors.length) fail("Floor ids must be unique");
   if (!unique([...map.locations, ...map.rooms, ...map.connectors, ...map.outdoor.locations, ...(map.gps?.points ?? [])].map(item => item.id))) fail("Location and room ids must be unique");
+  if (map.boundary && !unique([...map.boundary.areas, ...map.boundary.excluded].map(area => area.id))) fail("Boundary area ids must be unique");
   if (!unique(map.paths.map(path => path.id))) fail("Walkway ids must be unique");
   if ([...map.locations, ...map.rooms, ...map.paths, ...(map.gps?.points ?? []), ...map.connectors.flatMap(connector => connector.stops)].some(item => !floors.has(item.floorId))) fail("Something is placed on a floor that does not exist");
   if (map.rooms.some(room => room.locationId && !map.locations.some(item => item.id === room.locationId && item.floorId === room.floorId))) fail("A room belongs to a location that is not on its floor");
@@ -73,6 +90,8 @@ export type IndoorLocation = VenueMap["locations"][number];
 export type VenueRoom = VenueMap["rooms"][number];
 export type VenuePath = VenueMap["paths"][number];
 export type VenueConnector = VenueMap["connectors"][number];
+export type VenueBoundary = NonNullable<VenueMap["boundary"]>;
+export type BoundaryArea = VenueBoundary["areas"][number];
 export type OutdoorMap = VenueMap["outdoor"];
 export type VenueLocation = z.infer<typeof VenueLocationSchema>;
 export type VenuePlan = z.infer<typeof VenuePlanSchema>;
@@ -84,11 +103,19 @@ export type VenuePlace = {
   floor?: string;
 };
 
-export const emptyVenueMap = (): VenueMap => ({ floors: [], locations: [], rooms: [], paths: [], connectors: [], gps: null, outdoor: { plan: null, locations: [] } });
+export const emptyVenueMap = (): VenueMap => ({ floors: [], locations: [], rooms: [], paths: [], connectors: [], gps: null, boundary: null, outdoor: { plan: null, locations: [] } });
+
+/** Maps saved before GPS points, the boundary and entrances existed do not have these fields. */
+const withNewFields = (value: object) => {
+  const { rooms } = value as { rooms?: unknown };
+  return {
+    gps: null, boundary: null, ...value,
+    ...(Array.isArray(rooms) && { rooms: rooms.map(room => room && typeof room === "object" ? { doors: [], ...room } : room) }),
+  };
+};
 
 export function normalizeVenueMap(value: unknown): VenueMap {
-  // Maps saved before GPS points existed have no `gps`.
-  const parsed = VenueMapSchema.safeParse(value && typeof value === "object" ? { gps: null, ...value } : value);
+  const parsed = VenueMapSchema.safeParse(value && typeof value === "object" ? withNewFields(value) : value);
   return parsed.success ? parsed.data : emptyVenueMap();
 }
 

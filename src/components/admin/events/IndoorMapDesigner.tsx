@@ -4,8 +4,8 @@ import dynamic from "next/dynamic";
 import type { Map as MapLibre } from "maplibre-gl";
 import QRCode from "react-qr-code";
 import { Alert, Box, Button, Checkbox, FormControlLabel, Grid, List, ListItemButton, ListItemText, Paper, Stack, Switch, Tab, Tabs, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
-import { Add, AddLocationAlt, Delete, Download, Elevator, MeetingRoom, MyLocation, Route, Stairs } from "@mui/icons-material";
-import { closestOnSegment, connectorPhrase, localToPosition, moveCorner, pointToSpot, roomArea, roomAt, roomCenter, roomShape, roomSize, spotToPoint, toLocal, unreachableLocations, type Local } from "@/lib/events/indoor";
+import { Add, AddLocationAlt, Delete, Download, Elevator, MeetingRoom, SensorDoor, MyLocation, Route, Stairs } from "@mui/icons-material";
+import { closestOnSegment, connectorPhrase, localToPosition, moveCorner, onOutline, pointToSpot, roomArea, roomAt, roomCenter, roomShape, roomSize, spotToPoint, toLocal, unreachableLocations, type Local } from "@/lib/events/indoor";
 import { gpsState } from "@/lib/events/gps";
 import type { Point } from "@/lib/events/navigation";
 import type { MapDrag } from "@/components/events/map/VenueMap";
@@ -17,11 +17,12 @@ import { uploadPlanImage } from "./venue-map-upload";
 
 const VenueMap = dynamic(() => import("@/components/events/map/VenueMap"), { ssr: false });
 
-type Tool = "room" | "location" | "walkway" | "gps" | VenueConnector["kind"];
+type Tool = "room" | "door" | "location" | "walkway" | "gps" | VenueConnector["kind"];
 type Spot = { x: number; y: number };
 const HINTS: Record<Exclude<Tool, "room">, string> = {
+  door: "Tap every door that visitors may use. The entrance snaps to the wall of the room.",
   location: "Tap a spot that has no room of its own, such as the registration desk.",
-  walkway: "Tap along the corridor, point by point. Lines that cross or touch are connected.",
+  walkway: "Tap along the corridor, point by point. Lines that cross or touch are connected. Lead it past every entrance, at most 3 m away.",
   gps: "Tap a spot whose coordinates you can look up, for example a corner of the building.",
   stairs: "Tap the plan where the stairs are.",
   elevator: "Tap the plan where the elevator is.",
@@ -32,6 +33,14 @@ const TAP_PIXELS = 14;
 const MIN_ROOM = 0.5;
 /** Marks the handles of the selected room. Real ids contain no colon. */
 const CORNER = "corner:";
+/** Followed by the id of the room and the number of the entrance. */
+const DOOR = "door:";
+const doorOf = (id: string) => {
+  const [, roomId, index] = id.split(":");
+  return { roomId, index: Number(index) };
+};
+/** A tap further away from every room is no entrance, in meters. */
+const DOOR_REACH = 2;
 const button = { minHeight: 44 };
 /** Squares of a round size, at most 15 along the longer side. */
 const gridSize = ({ widthMeters, aspect }: VenueFloor) =>
@@ -91,12 +100,14 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
     ...map.connectors.flatMap(({ id, name, kind, stops }) => stops.filter(stop => stop.floorId === floor.id).map(stop => ({ id, name, kind, ...spotToPoint(floor, stop) }))),
     ...[...(map.gps?.points ?? []), ...(newGps && newGps.id === selectedId && !map.gps?.points.some(({ id }) => id === newGps.id) ? [newGps] : [])]
       .filter(item => item.floorId === floor.id).map(({ id, x, y }) => ({ id, name: "GPS point", kind: "gps" as const, ...spotToPoint(floor, { x, y }) })),
+    ...map.rooms.filter(item => item.floorId === floor.id && !(preview?.whole && item.id === room?.id))
+      .flatMap(({ id, doors }) => doors.map((door, index) => ({ id: `${DOOR}${id}:${index}`, name: `Entrance ${index + 1}`, kind: "door" as const, ...spotToPoint(floor, door) }))),
     ...(room && canWrite && !preview?.whole ? room.points.map((point, index) => ({ id: `${CORNER}${index}`, name: `Corner ${index + 1}`, kind: "corner" as const, ...spotToPoint(floor, point) })) : []),
-  ], [map.locations, map.connectors, map.gps, newGps, selectedId, floor, room, canWrite, preview?.whole]);
+  ], [map.locations, map.connectors, map.rooms, map.gps, newGps, selectedId, floor, room, canWrite, preview?.whole]);
   const roomId = room?.id;
   const rooms = useMemo(() => {
     // While a room is drawn or dragged, its label shows the size.
-    const changing = (id: string, points: Spot[]): VenueRoom => ({ id, floorId: floor.id, name: roomSize(floor, points), locationId: null, points });
+    const changing = (id: string, points: Spot[]): VenueRoom => ({ id, floorId: floor.id, name: roomSize(floor, points), locationId: null, points, doors: [] });
     const shape = tool === "room" ? roomShape(draft) : [];
     return mapRooms([
       ...map.rooms.map(item => preview && item.id === roomId ? changing(item.id, preview.points) : item),
@@ -173,7 +184,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
   }));
   const addRoom = (points: Spot[]) => {
     const id = newId();
-    onChange(old => ({ ...old, rooms: [...old.rooms, { id, floorId: floor.id, name: "", locationId: null, points }] }));
+    onChange(old => ({ ...old, rooms: [...old.rooms, { id, floorId: floor.id, name: "", locationId: null, points, doors: [] }] }));
     choose(null);
     setSelectedId(id);
     setNewRoomId(id);
@@ -199,6 +210,16 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
       const [lng, lat] = near ? localToPosition(near.at) : [point.lng, point.lat];
       return setDraft(old => [...old, pointToSpot(floor, { lat, lng })]);
     }
+    if (tool === "door") {
+      const inside = roomAt(map.rooms, floor.id, spot);
+      const nearest = (inside ? [inside] : map.rooms.filter(item => item.floorId === floor.id))
+        .map(item => ({ item, ...onOutline(floor, item.points, spot) })).sort((a, b) => a.meters - b.meters)[0];
+      // The tool stays active: a room often has more than one door.
+      if (nearest && nearest.item.doors.length < 20 && (inside || nearest.meters <= Math.max(DOOR_REACH, tapMeters()))) {
+        updateRoom(nearest.item.id, { doors: [...nearest.item.doors, nearest.spot] });
+      }
+      return;
+    }
     const id = newId();
     if (tool === "location") {
       const around = roomAt(map.rooms, floor.id, spot);
@@ -216,7 +237,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
     if (id.startsWith(CORNER)) return;
     const pin = pins.find(item => item.id === id);
     if (tool && pin) tap(pin);
-    else setSelectedId(id);
+    else setSelectedId(id.startsWith(DOOR) ? doorOf(id).roomId : id);
   };
   const reshape = (id: string, to: Point) => room && moveCorner(room.points, Number(id.slice(CORNER.length)), align(pointToSpot(floor, to), room.id));
   const dragPin = (id: string, to: Point) => {
@@ -251,7 +272,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
         setPreview(null);
         onChange(old => ({
           ...old,
-          rooms: old.rooms.map(item => item.id === room.id ? { ...item, points } : item),
+          rooms: old.rooms.map(item => item.id === room.id ? { ...item, points, doors: item.doors.map(shift) } : item),
           locations: old.locations.map(item => item.id === room.locationId ? shift(item) : item),
         }));
       }
@@ -265,7 +286,14 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
       const points = reshape(id, to);
       if (!room || !points) return;
       // A room without area keeps its old shape.
-      return updateRoom(room.id, { points: roomArea(points) > 1e-6 ? points : [...room.points] });
+      if (roomArea(points) <= 1e-6) return updateRoom(room.id, { points: [...room.points] });
+      // The entrances stay in the wall.
+      return updateRoom(room.id, { points, doors: room.doors.map(door => onOutline(floor, points, door).spot) });
+    }
+    if (id.startsWith(DOOR)) {
+      const { roomId: owner, index } = doorOf(id);
+      return onChange(old => ({ ...old, rooms: old.rooms.map(item => item.id === owner
+        ? { ...item, doors: item.doors.map((door, at) => at === index ? onOutline(floor, item.points, spot).spot : door) } : item) }));
     }
     const moved = map.connectors.find(item => item.id === id);
     if (gpsSpot?.id === id || gpsPoints.some(item => item.id === id)) {
@@ -335,6 +363,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
 
   const tools: [Tool, string, typeof Route, boolean][] = [
     ["room", "Room", MeetingRoom, map.rooms.length >= 300],
+    ["door", "Entrance", SensorDoor, !map.rooms.some(item => item.floorId === floor.id)],
     ["location", "Location", AddLocationAlt, map.locations.length >= 200],
     ["walkway", "Walkway", Route, map.paths.length >= 500],
     ["stairs", "Stairs", Stairs, map.connectors.length >= 50],
@@ -344,7 +373,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
 
   return <Stack spacing={2}>
     <Typography variant="body2" color="text.secondary">
-      Draw the rooms of each floor, then the corridors as walkways. Visitors are guided along the walkways. After saving, you can pick rooms for sessions in the schedule builder.
+      Draw the rooms of each floor and mark their entrances, then draw the corridors as walkways. Visitors are guided along the walkways from door to door. After saving, you can pick rooms for sessions in the schedule builder.
     </Typography>
     <Stack direction="row" alignItems="center" gap={1}>
       <Tabs value={floor.id} onChange={(_, id) => showFloor(id)} variant="scrollable" scrollButtons="auto" aria-label="Floors">
@@ -373,7 +402,7 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
                   <Button variant="contained" disabled={!canFinish} onClick={() => tool === "room" ? addRoom(draft) : finishWalkway()} sx={button}>{tool === "room" ? "Finish room" : "Finish line"}</Button>
                   <Button color="inherit" disabled={!draft.length} onClick={() => setDraft(old => old.slice(0, -1))} sx={button}>Undo point</Button>
                 </>}
-                <Button color="inherit" onClick={() => choose(null)} sx={button}>{tool === "walkway" && !draft.length ? "Done" : "Cancel"}</Button>
+                <Button color="inherit" onClick={() => choose(null)} sx={button}>{tool === "door" || (tool === "walkway" && !draft.length) ? "Done" : "Cancel"}</Button>
               </Stack>
             </Stack>
           </Alert>}
@@ -414,6 +443,15 @@ export default function IndoorMapDesigner({ eventId, map, onChange, canWrite, bu
                   <Button startIcon={<Download />} onClick={() => downloadCode(location.name)} sx={button}>Download code</Button>
                 </Box>
               </>}
+              {room && <Box>
+                <Typography variant="subtitle2" component="h3">Entrances</Typography>
+                {room.doors.map((door, index) => <Stack key={`${door.x} ${door.y} ${index}`} direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2">Entrance {index + 1}</Typography>
+                  <Button color="error" aria-label={`Delete entrance ${index + 1}`} disabled={!canWrite} onClick={() => updateRoom(room.id, { doors: room.doors.filter((_, at) => at !== index) })} sx={button}>Delete</Button>
+                </Stack>)}
+                {!room.doors.length && <Typography variant="body2" color="text.secondary">None yet. Navigation between sessions needs at least one.</Typography>}
+                <Button startIcon={<SensorDoor />} disabled={!canWrite} onClick={() => choose("door")} sx={button}>Add entrance</Button>
+              </Box>}
               {room && canWrite && <Typography variant="body2" color="text.secondary">Drag the room to move it. Drag a round handle to change its shape.</Typography>}
               <Button color="error" startIcon={<Delete />} disabled={!canWrite} onClick={() => deleteLocation(true)} sx={button}>{room ? "Delete room" : "Delete location"}</Button>
             </Panel>}

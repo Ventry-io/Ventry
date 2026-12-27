@@ -231,6 +231,82 @@ describe("VenueMapDesigner", () => {
     expect(screen.getByText(/GPS is not active yet/)).toBeTruthy();
   });
 
+  it("adds entrances to the wall of a room and keeps them there", async () => {
+    show();
+    click("Room");
+    drag(at(-20, 15), at(-10, 5));
+    click("Entrance");
+    // 1 m inside and 1 m outside of the lower wall, then far away from every room.
+    tap(-15, 6);
+    tap(-12, 4);
+    tap(20, -10);
+    click("Done");
+    let [room] = (await save()).rooms;
+    expect(room.doors.map(({ x, y }: { x: number; y: number }) => [Math.round((x - 0.5) * 60), Math.round((0.5 - y) * 36)])).toEqual([[-15, 5], [-12, 5]]);
+    act(() => mapProps().onSelect(`door:${room.id}:0`));
+    drag(at(-15, 10), at(-5, 10));
+    act(() => mapProps().onMoveLocation?.(`door:${room.id}:1`, at(1, 8)));
+    click("Delete entrance 1");
+    const map = await save();
+    [room] = map.rooms;
+    expect(room.doors).toHaveLength(1);
+    expect(room.doors[0].x).toBeCloseTo(0.5, 5);
+    expect(room.doors[0].y).toBeCloseTo(0.5 - 8 / 36, 5);
+    expect(VenueMapSchema.safeParse(map).success).toBe(true);
+  });
+
+  it("draws the venue boundary, which counts only after a confirmation", async () => {
+    show();
+    fireEvent.click(screen.getByRole("tab", { name: "Outside" }));
+    expect((screen.getByRole("button", { name: "Draw excluded area" }) as HTMLButtonElement).disabled).toBe(true);
+    const draw = (name: string, corners: [number, number][]) => {
+      click(name);
+      for (const [east, north] of corners) tap(east, north);
+      click("Finish area");
+    };
+    draw("Draw area", [[-50, -30], [50, -30], [50, 30], [-50, 30]]);
+    draw("Draw excluded area", [[0, 0], [10, 0], [10, 10]]);
+    let map = await save();
+    expect(map.boundary).toMatchObject({ confirmed: false, areas: [{ points: expect.any(Array) }], excluded: [{ points: expect.any(Array) }] });
+    expect(map.boundary.areas[0].points).toHaveLength(4);
+    click("Confirm boundary");
+    map = await save();
+    expect(map.boundary.confirmed).toBe(true);
+    expect(VenueMapSchema.safeParse(map).success).toBe(true);
+    // Any change takes the confirmation back.
+    click("Area 1");
+    act(() => mapProps().onMoveLocation?.("boundary:1", at(60, -30)));
+    map = await save();
+    expect(map.boundary.confirmed).toBe(false);
+    expect(map.boundary.areas[0].points[1].lng).toBeCloseTo(60 * METER, 9);
+    // Lines that cross cannot be confirmed.
+    act(() => mapProps().onMoveLocation?.("boundary:1", at(0, 60)));
+    expect((screen.getByRole("button", { name: "Confirm boundary" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("offers the outline of a site plan as a draft, without confirming it", async () => {
+    render(<VenueMapDesigner eventId={7} initial={{ ...emptyVenueMap(), outdoor: { plan: { url: "https://example.com/plan.png", aspect: 0.5, lat: 0, lng: 0, widthMeters: 100, rotation: 0 }, locations: [] } }} address={null} canWrite />);
+    fireEvent.click(screen.getByRole("tab", { name: "Outside" }));
+    click("Start with outline: Site plan");
+    const { boundary } = await save();
+    expect(boundary.confirmed).toBe(false);
+    expect(boundary.areas[0].points[0].lng).toBeCloseTo(-50 * METER, 8);
+    expect(boundary.areas[0].points[0].lat).toBeCloseTo(25 * METER, 8);
+  });
+
+  it("lists what navigation still needs, but saves anyway, and sends nothing before that", async () => {
+    show();
+    const missing = () => screen.getByRole("list", { name: "Missing for navigation" }).textContent;
+    expect(missing()).toMatch(/boundary is missing/);
+    click("Room");
+    drag(at(-20, 15), at(-10, 5));
+    fireEvent.click(screen.getByLabelText("Visitors can go here"));
+    await waitFor(() => expect(missing()).toMatch(/No entrance: /));
+    expect(request).not.toHaveBeenCalled();
+    await save();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps everything locked with read-only access", () => {
     show(false);
     expect((screen.getByRole("button", { name: "Location" }) as HTMLButtonElement).disabled).toBe(true);

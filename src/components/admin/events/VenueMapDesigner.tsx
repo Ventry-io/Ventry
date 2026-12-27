@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Stack, Tab, Tabs, Typography } from "@mui/material";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Box, Button, Stack, Tab, Tabs, Typography } from "@mui/material";
 import { Undo } from "@mui/icons-material";
+import { navigationProblems } from "@/lib/events/panel-route";
 import type { SerializedLocation } from "@/types/event";
 import { VenueMapSchema, type VenueMap } from "@/types/schemas/event/venue-map";
 import IndoorMapDesigner from "./IndoorMapDesigner";
@@ -23,6 +24,9 @@ export default function VenueMapDesigner({ eventId, initial, address, canWrite }
   const current = JSON.stringify(map);
   const dirty = current !== saved;
   const validation = VenueMapSchema.safeParse(map);
+  // Compares all rooms with each other, so it may lag behind while typing or dragging.
+  const settled = useDeferredValue(map);
+  const problems = useMemo(() => navigationProblems(settled), [settled]);
 
   const change = (update: (old: VenueMap) => VenueMap) => {
     // Everything typed into one field is a single step for "Undo".
@@ -74,12 +78,16 @@ export default function VenueMapDesigner({ eventId, initial, address, canWrite }
     {!canWrite && <Alert severity="info">You have read-only access to this event.</Alert>}
     {message && <Alert severity={message.severity} onClose={() => setMessage(null)}>{message.text}</Alert>}
     {!validation.success && <Alert severity="warning">{validation.error.issues[0].message}</Alert>}
+    {problems.length > 0 ? <Alert severity="info">
+      <Typography variant="body2">Navigation between sessions is not ready. You can save the map anyway.</Typography>
+      <Box component="ul" aria-label="Missing for navigation" sx={{ m: 0, pl: 2.5 }}>{problems.map(problem => <li key={problem}>{problem}</li>)}</Box>
+    </Alert> : <Alert severity="success">Navigation between sessions is ready.</Alert>}
     <Tabs value={area} onChange={(_, value) => setArea(value)} aria-label="Map area">
       <Tab value="building" label="Building" />
       <Tab value="outside" label="Outside" />
     </Tabs>
     {area === "building"
       ? <IndoorMapDesigner eventId={eventId} map={map} onChange={change} canWrite={canWrite} busy={busy} run={task => void run(task)} />
-      : <OutdoorMapDesigner eventId={eventId} map={map.outdoor} onChange={update => change(old => ({ ...old, outdoor: update(old.outdoor) }))} address={address} canWrite={canWrite} busy={busy} run={task => void run(task)} />}
+      : <OutdoorMapDesigner eventId={eventId} map={map} onChange={change} address={address} canWrite={canWrite} busy={busy} run={task => void run(task)} />}
   </Stack>;
 }

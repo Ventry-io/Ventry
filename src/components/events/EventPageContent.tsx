@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "reac
 import { Box, Tab, Tabs, Typography } from "@mui/material";
 import type { VenueMap } from "@/types/schemas/event/venue-map";
 import AttendeeVenueMap from "./map/AttendeeVenueMap";
-import type { MapSession } from "./map/MapShell";
+import type { MapSession } from "@/lib/events/map-sessions";
 import type { Here } from "./map/useIndoorNavigation";
 import type { PageBlock } from "@/types/schemas/event/page";
 import PageBlocks, { type BlockSlots, type SiteContext } from "./site/PageBlocks";
@@ -30,7 +30,7 @@ export default function EventPageContent({ blocks, ctx, slots, schedule, communi
   const hasMap = !!venueMap;
   const uid = useId();
 
-  /** #map-<place> shows a place, #here-<place> comes from a scanned position code, #go-<session> opens a route. */
+  /** #map-<place> shows a place, #here-<place> comes from a scanned position code, #go-<session> prepares a route. */
   const openMap = useEffectEvent((id: string) => {
     const [, kind, key] = /^(map|here|go)-(.*)$/.exec(id) ?? [];
     const session = kind === "go" ? sessions.find(item => item.key === key) : undefined;
@@ -89,7 +89,7 @@ export default function EventPageContent({ blocks, ctx, slots, schedule, communi
     <Box role="tabpanel" id={`${uid}-panel-2`} aria-labelledby={`${uid}-tab-2`} hidden={tab !== 2} tabIndex={0} sx={{ pt: 3 }}>{community || <Typography>The community is not enabled for this event.</Typography>}</Box>
     {/* Mounted only while open, so visitors load the plans, or contact the tile server for the street map, only when they look at them. */}
     {venueMap && <Box role="tabpanel" id={`${uid}-panel-3`} aria-labelledby={`${uid}-tab-3`} hidden={tab !== 3} tabIndex={0} sx={{ pt: 3 }}>
-      {tab === 3 && <AttendeeVenueMap key={visit} map={venueMap} sessions={sessions} selectedId={placeId} onSelect={selectPlace} here={here} onHere={setHere} goTo={goTo} />}
+      {tab === 3 && <AttendeeVenueMap key={visit} eventId={ctx.eventId} map={venueMap} sessions={sessions} selectedId={placeId} onSelect={selectPlace} here={here} onHere={setHere} goTo={goTo} />}
     </Box>}
   </Box>;
 }

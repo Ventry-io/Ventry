@@ -6,14 +6,17 @@ import { Alert, Box, Button, CircularProgress, FormControlLabel, List, ListItemB
 import { Close, DirectionsWalk, Fullscreen, FullscreenExit, GpsFixed, GpsNotFixed, Navigation, PersonPinCircle, VolumeOff, VolumeUp } from "@mui/icons-material";
 import { formatDistance } from "@/lib/events/distance";
 import { gpsState, MAX_START_ACCURACY, snapToWalkway } from "@/lib/events/gps";
+import type { MapSession } from "@/lib/events/map-sessions";
 import { indoorLines, localToPosition, pointToSpot, roomAt, spotToPoint } from "@/lib/events/indoor";
 import { formatDuration, formatGuidance, type Point } from "@/lib/events/navigation";
 import type { VenueMap as VenueMapData } from "@/types/schemas/event/venue-map";
 import { findPosition } from "./device";
-import MapShell, { MapBanner, RoundButton, StepIcon, type MapSession } from "./MapShell";
-import { mapRooms } from "./rooms";
+import AccessNotice from "./AccessNotice";
+import { useFloorView } from "./floorView";
+import MapShell, { MapBanner, RoundButton, StepIcon } from "./MapShell";
 import { type Here, useIndoorNavigation } from "./useIndoorNavigation";
-import type { Follow, MapPin } from "./VenueMap";
+import type { VenueAccess } from "./useVenueAccess";
+import type { Follow } from "./VenueMap";
 
 const VenueMap = dynamic(() => import("./VenueMap"), { ssr: false });
 
@@ -28,28 +31,33 @@ function SessionList({ label, sessions, onSelect }: { label: string; sessions: M
 }
 
 /** Floor plans of the building. `here` is where the visitor said they are, or whose position code they scanned. */
-export default function IndoorMap({ map, sessions, selectedId, onSelect, here, onHere, goTo }: {
-  map: VenueMapData; sessions: MapSession[]; selectedId: string | null; onSelect: (id: string | null) => void; here: Here | null; onHere: (here: Here) => void; goTo?: string | null;
+export default function IndoorMap({ map, sessions, selectedId, onSelect, here, onHere, access, onSession }: {
+  map: VenueMapData; sessions: MapSession[]; selectedId: string | null; onSelect: (id: string | null) => void; here: Here | null; onHere: (here: Here) => void;
+  /** Routes are only shown while the visitor is in the venue. */
+  access: VenueAccess;
+  /** Opens the way to a session, which starts at another session. */
+  onSession: (session: MapSession) => void;
 }) {
   const top = useRef<HTMLDivElement>(null);
   const selected = map.locations.find(location => location.id === selectedId) ?? null;
-  const [sessionKey, setSessionKey] = useState(goTo ?? null);
-  const session = sessions.find(({ key, locationId }) => key === sessionKey && locationId === selectedId) ?? null;
-  const startsWithRoute = !!goTo && !!session && !!selected;
-  const [fullscreen, setFullscreen] = useState(startsWithRoute);
+  const [fullscreen, setFullscreen] = useState(false);
   const [follow, setFollow] = useState<Follow>(null);
   /** A floor chosen by hand; otherwise the map shows the one that matters. */
   const [chosenFloor, setChosenFloor] = useState<string | null>(null);
   /** Waiting for a tap on the visitor's own spot, in a building with several floors first for the floor. */
   const severalFloors = map.floors.length > 1;
-  const [picking, setPicking] = useState<"spot" | "route" | null>(startsWithRoute && !here ? "route" : null);
-  const [askingFloor, setAskingFloor] = useState(severalFloors && !!picking);
+  const [pickingFor, setPicking] = useState<"spot" | "route" | null>(null);
+  const allowed = access.state === "inside";
+  /** The check has failed, so there is nothing to pick a start for. */
+  const blocked = access.state !== "idle" && access.state !== "checking" && !allowed;
+  const picking = blocked ? null : pickingFor;
+  const [askingFloor, setAskingFloor] = useState(false);
   const [query, setQuery] = useState("");
   const gps = useMemo(() => gpsState(map).reference, [map]);
   /** While picking: GPS looks for the spot, unless the visitor taps it first. */
   const [locating, setLocating] = useState(!!gps);
   const [gpsProblem, setGpsProblem] = useState<string | null>(null);
-  const nav = useIndoorNavigation(map, selected, here, onHere, startsWithRoute && !!here, gps);
+  const nav = useIndoorNavigation(map, selected, here, onHere, allowed, gps);
   const { phase, route, navigating, arrived, maneuver, position, rest } = nav;
 
   const floorId = chosenFloor ?? position?.floorId ?? (phase === "preview" ? here?.floorId : null) ?? selected?.floorId ?? here?.floorId
@@ -58,15 +66,7 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
   const floorName = (id: string) => map.floors.find(item => item.id === id)?.name;
   const hasWalkways = map.paths.some(path => path.floorId === floor.id);
 
-  const plan = useMemo(() => ({ url: floor.url, lat: 0, lng: 0, widthMeters: floor.widthMeters, aspect: floor.aspect, rotation: 0 }), [floor]);
-  const pins = useMemo((): MapPin[] => [
-    ...map.locations.filter(location => location.floorId === floor.id).map(({ id, name, x, y }) => ({ id, name, ...spotToPoint(floor, { x, y }) })),
-    ...map.connectors.flatMap(({ id, name, kind, stops }) => stops.filter(stop => stop.floorId === floor.id).map(stop => ({ id, name, kind, ...spotToPoint(floor, stop) }))),
-  ], [map, floor]);
-  const rooms = useMemo(() => mapRooms(map.rooms, floor, selectedId), [map, floor, selectedId]);
-  // On a plan image the corridors are visible already.
-  const paths = useMemo(() => floor.url ? [] : map.paths.filter(path => path.floorId === floor.id)
-    .map(path => ({ line: path.points.map(({ x, y }) => { const { lat, lng } = spotToPoint(floor, { x, y }); return [lng, lat] as [number, number]; }) })), [map, floor]);
+  const { plan, pins, rooms, paths } = useFloorView(map, floor, selectedId);
   const lines = useMemo(() => {
     const ahead = route ? indoorLines(route, nav.done, nav.walked, floor.id).map(line => line.map(localToPosition)) : [];
     return hasWalkways ? { solid: ahead, dashed: [] } : { solid: [], dashed: ahead };
@@ -110,10 +110,12 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
     if (!location || (picking && askingFloor)) return;
     if (picking) return settle(location);
     if (navigating) return;
-    if (id !== selectedId) nav.end();
+    if (id !== selectedId) {
+      nav.end();
+      access.stop();
+    }
     setFollow(null);
     setChosenFloor(null);
-    if (id !== selectedId) setSessionKey(null);
     onSelect(id);
   };
   const tapPlan = (point: Point) => {
@@ -134,18 +136,13 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
     setFullscreen(true);
   };
   const showRoute = () => {
+    access.start();
     // A GPS position gets old, one that the visitor chose is kept.
     if (!here || here.accuracy) return pick("route", true);
     setFollow(null);
     setChosenFloor(null);
     setFullscreen(true);
     nav.preview();
-  };
-  const goToSession = ({ key, locationId }: MapSession) => {
-    setSessionKey(key);
-    onSelect(locationId);
-    // A session outside of the building opens on the street map, which has its own route button.
-    if (map.locations.some(({ id }) => id === locationId)) showRoute();
   };
   const step = (move: () => void) => {
     setChosenFloor(null);
@@ -154,6 +151,7 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
   };
   const endRoute = () => {
     nav.end();
+    access.stop();
     setFollow(null);
     setChosenFloor(null);
     setPicking(null);
@@ -181,7 +179,7 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
     <StepIcon direction={arrived || !maneuver ? "arrive" : maneuver.connector === "elevator" ? "elevator" : maneuver.direction} size={44} />
     <Box sx={{ minWidth: 0 }}>
       {left > 5 && <Typography component="p" sx={{ fontSize: "1.6rem", fontWeight: 700, lineHeight: 1.1 }}>{formatGuidance(left)}</Typography>}
-      <Typography component="p" sx={{ fontSize: "1.05rem", fontWeight: 500, overflowWrap: "anywhere" }}>{maneuver?.instruction ?? `You have arrived at ${selected?.name}${session ? ` for ${session.title}` : ""}`}</Typography>
+      <Typography component="p" sx={{ fontSize: "1.05rem", fontWeight: 500, overflowWrap: "anywhere" }}>{maneuver?.instruction ?? `You have arrived at ${selected?.name}`}</Typography>
       {following && <Typography component="p" variant="body2" sx={{ opacity: 0.85 }}>Then: {following.instruction}</Typography>}
     </Box>
   </MapBanner>;
@@ -250,18 +248,23 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
       <Button startIcon={<PersonPinCircle />} onClick={() => nav.setHere(selected)} sx={plain}>I&apos;m here</Button>
     </Stack>
     {selected.description && <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{selected.description}</Typography>}
-    <SessionList label={`Sessions in ${selected.name}`} sessions={sessions.filter(({ locationId }) => locationId === selected.id)} onSelect={goToSession} />
+    <SessionList label={`Sessions in ${selected.name}`} sessions={sessions.filter(({ locationId }) => locationId === selected.id)} onSelect={onSession} />
+  </>;
+
+  const checkSheet = <>
+    <AccessNotice access={access} />
+    <Button onClick={endRoute} sx={plain}>Cancel</Button>
   </>;
 
   const sheet = picking ? null : selected ? <Stack spacing={1.5} sx={{ p: 2 }}>
     {!navigating && <Box>
-      <Typography variant="h6" component="h3" sx={{ overflowWrap: "anywhere" }}>{session && phase === "preview" ? session.title : selected.name}</Typography>
+      <Typography variant="h6" component="h3" sx={{ overflowWrap: "anywhere" }}>{selected.name}</Typography>
       <Typography variant="body2" sx={{ opacity: 0.8, overflowWrap: "anywhere" }}>
-        {session && phase === "preview" ? `${session.time}, ${selected.name}, ${floorName(selected.floorId)}` : floorName(selected.floorId)}
+        {floorName(selected.floorId)}
       </Typography>
     </Box>}
-    {navigating ? navigationSheet : phase === "preview" ? previewSheet : placeSheet}
-  </Stack> : here && <Typography role="status" sx={{ p: 2, overflowWrap: "anywhere" }}>You are here: <strong>{here.name}</strong>. Choose a session or a place to get a route.</Typography>;
+    {access.state !== "idle" && !allowed ? checkSheet : navigating ? navigationSheet : phase === "preview" ? previewSheet : placeSheet}
+  </Stack> : here && <Typography role="status" sx={{ p: 2, overflowWrap: "anywhere" }}>You are here: <strong>{here.name}</strong>. Choose a place to get a route.</Typography>;
 
   const search = query.trim().toLowerCase();
   const found = map.locations.filter(location => location.name.toLowerCase().includes(search));
@@ -278,7 +281,7 @@ export default function IndoorMap({ map, sessions, selectedId, onSelect, here, o
     </MapShell>
     {(map.locations.length > 8 || sessions.length > 0) && <TextField type="search" label={sessions.length ? "Find a session or a place" : "Find a place"} value={query} onChange={event => setQuery(event.target.value)} />}
     <Box>
-      <SessionList label="Sessions" sessions={foundSessions} onSelect={goToSession} />
+      <SessionList label="Sessions" sessions={foundSessions} onSelect={onSession} />
       {[...map.floors].map(({ id, name }) => {
         const places = found.filter(location => location.floorId === id);
         return places.length > 0 && <List key={id} disablePadding subheader={<ListSubheader component="h3" disableSticky sx={{ bgcolor: "transparent", color: "inherit", m: 0 }}>{name}</ListSubheader>}>

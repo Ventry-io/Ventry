@@ -7,7 +7,7 @@ import type { Feature, FeatureCollection } from "geojson";
 import { Alert, Box, type SxProps, type Theme } from "@mui/material";
 import type { Point, Position } from "@/lib/events/navigation";
 import type { VenueConnector, VenuePlan } from "@/types/schemas/event/venue-map";
-import type { UserPosition } from "./useLiveNavigation";
+import type { UserPosition } from "./useLivePosition";
 
 // A bundler cannot follow MapLibre's own worker lookup.
 setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
@@ -20,8 +20,7 @@ const ZOOM = {
   street: { near: 17.5, fit: 18, line: 18.5, follow: 16.5, walk: 18.5, max: 22 },
   indoor: { near: 0, fit: 21, line: 20.5, follow: 19, walk: 20, max: 23 },
 };
-// The routing server's usage policy asks for both links.
-const ROUTING_ATTRIBUTION = '<a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">Routing: FOSSGIS/OSRM</a> <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Fix the map</a>';
+const MAP_ATTRIBUTION = '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Fix the map</a>';
 const METERS_PER_DEGREE = 40_075_017 / 360;
 const BLUE = "#1a73e8";
 
@@ -29,12 +28,13 @@ export type Follow = "position" | "heading" | null;
 export type RouteLines = { solid: Position[][]; dashed: Position[][] };
 /** Without a `url`, the plan is an empty floor area. */
 export type MapPlan = Omit<VenuePlan, "url"> & { url: string | null };
-export type MapPin = Point & { id: string; name: string; kind?: VenueConnector["kind"] | "corner" | "gps" };
+export type MapPin = Point & { id: string; name: string; kind?: VenueConnector["kind"] | "corner" | "door" | "gps" };
 /** `label` is where the name goes. Rooms with a location get their name from its pin instead. */
 export type MapRoom = { ring: Position[]; name: string; label: Point; linked: boolean; active: boolean };
 /** Follows a finger or the mouse button. "start" returns whether the drag is used; otherwise it moves the map. */
 export type MapDrag = (phase: "start" | "move" | "end" | "cancel", from: Point, to: Point) => boolean;
-export type MapPath = { line: Position[]; active?: boolean };
+/** `excluded` marks the outline of an area that does not belong to the venue. */
+export type MapPath = { line: Position[]; active?: boolean; excluded?: boolean };
 
 const ICONS = {
   gps: "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4m8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7",
@@ -76,7 +76,7 @@ function addLayers(map: MapLibre) {
   const active: ExpressionSpecification = ["get", "active"];
   map.addLayer({ id: "venue-rooms", type: "fill", source: "venue-rooms", paint: { "fill-color": ["case", active, "#8ab4f8", ["get", "linked"], "#d2e3fc", "#e8eaed"], "fill-opacity": 0.7 } });
   map.addLayer({ id: "venue-rooms-outline", type: "line", source: "venue-rooms", layout: { "line-join": "round" }, paint: { "line-color": ["case", active, BLUE, "#5f6368"], "line-width": ["case", active, 4, 2] } });
-  const pathColor: ExpressionSpecification = ["case", ["get", "active"], "#e8710a", "#80868b"];
+  const pathColor: ExpressionSpecification = ["case", ["get", "excluded"], "#b3261e", ["get", "active"], "#e8710a", "#80868b"];
   map.addLayer({ id: "venue-paths", type: "line", source: "venue-paths", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": pathColor, "line-width": 5, "line-opacity": 0.75 } });
   map.addLayer({ id: "venue-path-points", type: "circle", source: "venue-paths", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-color": "#fff", "circle-radius": 5, "circle-stroke-color": pathColor, "circle-stroke-width": 3 } });
   map.addSource("venue-accuracy", { type: "geojson", data: collection([]) });
@@ -165,6 +165,7 @@ const mapSx = {
   },
   "& .venue-floor-label": { px: 0.75, borderRadius: 1, bgcolor: "#3c4043", color: "#fff", fontSize: 12, fontWeight: 600, lineHeight: 1.5, whiteSpace: "nowrap", pointerEvents: "none" },
   "& .venue-corner": { zIndex: 4, cursor: "move", "&::before": { left: 13, top: 13, width: 18, height: 18, borderRadius: "50%", transform: "none", bgcolor: "#fff", border: `4px solid ${BLUE}` } },
+  "& .venue-door": { zIndex: 5, "&::before": { borderRadius: "3px", borderColor: "#b3261e" } },
   "& .venue-pin-selected": { zIndex: 3, "&::before": { bgcolor: BLUE, scale: "1.35" } },
   "& .venue-connector": {
     zIndex: 0, "&::before": { display: "none" },
@@ -268,7 +269,7 @@ export default function VenueMap({
   });
   const options = useEffectEvent(() => ({
     style: indoor ? INDOOR_STYLE : STREET_STYLE, maxZoom: zooms.max, minZoom: indoor ? 14 : 0,
-    attributionControl: indoor ? false as const : { compact: true, customAttribution: ROUTING_ATTRIBUTION },
+    attributionControl: indoor ? false as const : { compact: true, customAttribution: MAP_ATTRIBUTION },
     ...initialView(),
   }));
   const nameTimer = useRef<number | undefined>(undefined);
@@ -451,6 +452,7 @@ export default function VenueMap({
     const current = markers.current;
     for (const location of locations) {
       const element = location.kind === "corner" ? pin("venue-pin venue-corner", location.name)
+        : location.kind === "door" ? pin("venue-pin venue-corner venue-door", location.name)
         : location.kind ? connectorPin(location.kind, location.name) : pin("venue-pin", location.name);
       element.addEventListener("click", event => {
         event.stopPropagation();
@@ -513,9 +515,9 @@ export default function VenueMap({
   }, [map, route]);
 
   useEffect(() => {
-    const features = (paths ?? []).flatMap(({ line, active = false }): Feature[] => [
-      ...(line.length > 1 ? [{ type: "Feature" as const, properties: { active }, geometry: { type: "LineString" as const, coordinates: line } }] : []),
-      ...(active ? line.map(coordinates => ({ type: "Feature" as const, properties: { active }, geometry: { type: "Point" as const, coordinates } })) : []),
+    const features = (paths ?? []).flatMap(({ line, active = false, excluded = false }): Feature[] => [
+      ...(line.length > 1 ? [{ type: "Feature" as const, properties: { active, excluded }, geometry: { type: "LineString" as const, coordinates: line } }] : []),
+      ...(active ? line.map(coordinates => ({ type: "Feature" as const, properties: { active, excluded }, geometry: { type: "Point" as const, coordinates } })) : []),
     ]);
     map?.getSource<GeoJSONSource>("venue-paths")?.setData(collection(features));
   }, [map, paths]);

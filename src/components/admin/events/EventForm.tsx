@@ -30,7 +30,9 @@ import type { Product as EventProduct } from "@/types/schemas/event/base";
 import { centsToEuros, eurosToCents } from "@/lib/money";
 import ImageCropper from "@/components/profile/ImageCropper";
 import Image from "next/image";
-import ScheduleCalendarBuilder, { type ScheduleItem } from "./ScheduleCalendarBuilder";
+import { normalizeVenueMap, venuePlaces } from "@/types/schemas/event/venue-map";
+import type { ScheduleItem } from "@/lib/events/schedule";
+import ScheduleCalendarBuilder from "./ScheduleCalendarBuilder";
 import { SortableProductItem } from "./SortableProductItem";
 import {
   cloneHotelStayPolicy,
@@ -64,6 +66,7 @@ export interface InitialData {
   products?: unknown[];
   customFields?: unknown[];
   schedule?: unknown[];
+  venueMap?: unknown;
 }
 
 interface EventFormProps {
@@ -1740,9 +1743,9 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
 
           {tabValue === 4 && (
             <Stack spacing={3}>
-              <Typography variant="h6">Schedule Builder</Typography>
+              <Typography variant="h6">Schedule</Typography>
               <Typography variant="body2" color="text.secondary">
-                Click to add a session. Drag and drop to move sessions. Click an existing session to edit it.
+                Click a session to edit it. In the calendar you can also drag sessions to another time. Your changes go live when you save the event.
               </Typography>
 
               <Controller
@@ -1752,7 +1755,9 @@ export default function EventForm({ initialData, onSubmit, loading: externalLoad
                   <ScheduleCalendarBuilder
                     items={(field.value ?? []) as ScheduleItem[]}
                     onChange={newItems => field.onChange(newItems)}
-                    eventStartDate={watchStartDate as Date | undefined}
+                    eventStartDate={watchStartDate}
+                    eventEndDate={watchEndDate}
+                    venueLocations={venuePlaces(normalizeVenueMap(initialData?.venueMap))}
                   />
                 )}
               />

@@ -35,12 +35,15 @@ import {
 import Link from 'next/link';
 import type { SerializedEvent } from '@/types/event';
 
+/** Only what the list shows, because all of it is sent to the browser. */
+export type EventListItem = Pick<SerializedEvent, "id" | "name" | "startDate" | "status" | "organizationId" | "_count">;
+
 interface EventListProps {
-  initialEvents: SerializedEvent[];
+  initialEvents: EventListItem[];
 }
 
 export default function EventList({ initialEvents }: EventListProps) {
-  const [events, setEvents] = useState<SerializedEvent[]>(initialEvents);
+  const [events, setEvents] = useState<EventListItem[]>(initialEvents);
   const [syncedEvents, setSyncedEvents] = useState(initialEvents);
   if (syncedEvents !== initialEvents) {
     setSyncedEvents(initialEvents);
@@ -100,7 +103,7 @@ export default function EventList({ initialEvents }: EventListProps) {
       field: 'registrations', 
       headerName: 'Regs', 
       width: 100,
-      valueGetter: (_, row) => (row as SerializedEvent)._count?.registrations || 0
+      valueGetter: (_, row) => (row as EventListItem)._count?.registrations || 0
     },
     {
       field: 'actions',

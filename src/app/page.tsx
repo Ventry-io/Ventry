@@ -18,17 +18,23 @@ interface SerializedEventForCard {
   } | null;
 }
 
-const homeEventInclude = {
+// Only what the cards show: the page design and the venue map of an event can be large.
+const homeEventSelect = {
+  id: true,
+  name: true,
+  startDate: true,
+  endDate: true,
+  imageUrl: true,
   location: {
     select: {
       city: true,
       country: true,
     },
   },
-} satisfies Prisma.EventInclude;
+} satisfies Prisma.EventSelect;
 
 type HomeEventRow = Prisma.EventGetPayload<{
-  include: typeof homeEventInclude;
+  select: typeof homeEventSelect;
 }>;
 
 async function getHomeEvents(): Promise<SerializedEventForCard[]> {
@@ -36,7 +42,7 @@ async function getHomeEvents(): Promise<SerializedEventForCard[]> {
 
   const events = await prisma.event.findMany({
     where: { status: "PUBLISHED" },
-    include: homeEventInclude,
+    select: homeEventSelect,
     orderBy: { startDate: "asc" },
   }) as unknown as HomeEventRow[];
 

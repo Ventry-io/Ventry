@@ -22,6 +22,7 @@ async function loadSubpage({ params }: Params) {
   const viewer = await getEventViewer();
   const event = await prisma.event.findFirst({
     where: visibleEventWhere(id, viewer),
+    omit: { venueMap: true },
     include: { location: true, products: { select: { type: true } } },
   });
   if (!event) return null;

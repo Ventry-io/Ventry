@@ -1,3 +1,4 @@
+import { mapSessions } from "@/lib/events/map-sessions";
 import { prisma } from "@/lib/prisma/prisma";
 import { notFound } from "next/navigation";
 import { canEditEvent, getEventViewer, visibleEventWhere } from "@/lib/events/public-event";
@@ -29,6 +30,7 @@ import { centsToEuros } from "@/lib/money";
 import EventRegistrationStatus from "@/components/events/EventRegistrationStatus";
 import { qrTokenIfEligible } from "@/lib/tickets/qr-token";
 import RegistrationCountdown from "@/components/events/RegistrationCountdown";
+import { hasIndoorMap, hasOutdoorMap, normalizeVenueMap, venuePlaces } from "@/types/schemas/event/venue-map";
 import EventSchedule from "@/components/events/EventSchedule";
 import EventLocationMap from "@/components/events/EventLocationMap";
 import SupportTicketPanel from "@/components/events/SupportTicketPanel";
@@ -128,6 +130,7 @@ async function EventDetailPageContent({
   const home = pageDesign.pages[0];
   const siteCss = buildSiteCss(theme, storageHost()).css;
   const siteCtx: SiteContext = { eventId: event.id, homeSlug: home.slug, telegramSource: "public", telegram: await loadTelegramFeeds(home.blocks) };
+  const venueMap = normalizeVenueMap(event.venueMap);
   const priceLabel = ticketPriceLabel(event.products);
   const hasTickets = event.products.some(product => product.type === "TICKET");
   const startDate = new Date(event.startDate);
@@ -212,7 +215,7 @@ async function EventDetailPageContent({
 
   // Serialize event for client components. Explicitly drop server-only fields: this object reaches
   // client components, so everything in it ships in the RSC payload (attendee list, unpublished draft).
-  const { registrations: _registrations, pageDesignDraft: _draft, ownerId: _ownerId, lastDigestSentAt: _digest, ...publicEvent } = event;
+  const { registrations: _registrations, pageDesignDraft: _draft, ownerId: _ownerId, lastDigestSentAt: _digest, venueMap: _venueMap, ...publicEvent } = event;
   const serializedEvent: SerializedEvent = {
     ...publicEvent,
     startDate: event.startDate.toISOString(),
@@ -258,7 +261,7 @@ async function EventDetailPageContent({
           {/* Main Info */}
           <Grid size={{ xs: 12, md: 8 }}>
             <EventSiteFrame theme={theme} sx={{ p: { xs: 0, md: 1 } }}>
-            <EventPageContent blocks={home.blocks} ctx={siteCtx} slots={{
+            <EventPageContent venueMap={hasIndoorMap(venueMap) || hasOutdoorMap(venueMap) ? venueMap : null} sessions={mapSessions(event.schedule)} blocks={home.blocks} ctx={siteCtx} slots={{
               about: <Box>
               <Typography variant="h4" gutterBottom fontWeight="bold">About this event</Typography>
               <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', color: 'text.secondary', fontSize: '1.1rem' }}>
@@ -298,7 +301,7 @@ async function EventDetailPageContent({
             }}
               schedule={serializedEvent.schedule && serializedEvent.schedule.length > 0 && (
               <Box mb={6}>
-                <EventSchedule schedule={serializedEvent.schedule} />
+                <EventSchedule schedule={serializedEvent.schedule} venueLocations={venuePlaces(venueMap)} outdoorIds={venueMap.outdoor.locations.map(({ id }) => id)} hasRoutes={hasIndoorMap(venueMap)} />
               </Box>
             )}
               community={event.communityEnabled && (

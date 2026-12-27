@@ -62,6 +62,7 @@ export interface SerializedScheduleItem {
   startTime: string;
   endTime?: string;
   location?: string;
+  locationId?: string;
   description?: string;
 }
 
@@ -82,6 +83,7 @@ export interface SerializedEvent {
   stayPolicy: SerializedStayPolicy;
   schedule: SerializedScheduleItem[];
   pageDesign?: unknown;
+  venueMap?: unknown;
   location?: SerializedLocation | null;
   products: SerializedProduct[];
   _count?: {

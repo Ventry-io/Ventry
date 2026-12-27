@@ -157,6 +157,7 @@ export async function GET(_req: NextRequest) {
         const eventFilter = await adminEventFilter(authResult.adminId);
         const events = await prisma.event.findMany({
             where: eventFilter,
+            omit: { venueMap: true },
             include: {
                 location: true,
                 _count: {

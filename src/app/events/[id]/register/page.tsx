@@ -46,6 +46,7 @@ async function RegisterEventPageContent({
 
   const event = await prisma.event.findUnique({
     where: { id, status: 'PUBLISHED' },
+    omit: { venueMap: true },
     include: {
       products: {
         orderBy: { createdAt: "asc" }

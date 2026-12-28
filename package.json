@@ -33,7 +33,12 @@
     "debug:api": "node --env-file=.env.development.local scripts/debug-api.mjs",
     "db:debug": "tsx scripts/debug-db.ts",
     "db:migrate": "./scripts/prisma-migrate-dev.mjs",
-    "telegram:webhook": "node scripts/telegram-webhook.mjs"
+    "telegram:webhook": "node scripts/telegram-webhook.mjs",
+    "env:generate": "tsx src/env/templates-cli.ts generate",
+    "env:check": "tsx src/env/templates-cli.ts check",
+    "env:check:build": "tsx src/env/check-cli.ts build",
+    "env:check:runtime": "tsx --env-file-if-exists=.env src/env/check-cli.ts runtime",
+    "env:bundle": "esbuild src/env/check-cli.ts --bundle --platform=node --format=esm --outfile=env-check.mjs"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.32",
@@ -110,6 +115,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "concurrently": "^10.1.0",
     "dotenv": "^17.4.2",
+    "esbuild": "^0.28.2",
     "eslint": "10.17.0",
     "eslint-config-next": "16.4.6",
     "fake-indexeddb": "^6.2.9",

@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { calculatePlatformFeeAmount } from "@/lib/stripe";
 
@@ -5,7 +6,7 @@ import { calculatePlatformFeeAmount } from "@/lib/stripe";
 // lets small/early events run fee-free. 0 (default) disables the threshold,
 // so the fee applies from the first ticket once PLATFORM_FEE_PERCENT is set.
 export function getPlatformFeeFreeTicketThreshold(): number {
-    return Number(process.env.PLATFORM_FEE_FREE_TICKET_THRESHOLD) || 0;
+    return serverEnv.PLATFORM_FEE_FREE_TICKET_THRESHOLD;
 }
 
 export async function countCompletedTickets(eventId: number): Promise<number> {

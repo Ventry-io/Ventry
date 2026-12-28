@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { checkAdminAuth, forbiddenResponse } from "@/lib/auth/admin";
 import { stripe } from "@/lib/stripe";
@@ -48,7 +49,7 @@ export async function POST(_req: NextRequest) {
             const fullName = user.legalName || user.name || "";
             const firstName = fullName.split(" ")[0] || "";
             const lastName = fullName.split(" ").slice(1).join(" ") || "";
-            const siteUrl = process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
+            const siteUrl = appUrl();
             const countryCode = resolveIsoCountryCode(user.addressCountry);
             const orgName = user.adminProfile?.organizationsOwned[0]?.name;
 

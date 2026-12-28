@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { push, signInEmail, linkSocial } = vi.hoisted(() => ({ push: vi.fn(), signInEmail: vi.fn(), linkSocial: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("ky", () => ({ default: { get: vi.fn(async () => ({ ok: false })) } }));
-vi.mock("./Turnstile", () => ({ turnstileEnabled: false }));
 vi.mock("./LastUsedIndicator", () => ({ default: () => null }));
 vi.mock("./template", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/lib/auth/client", () => ({ default: { signIn: { email: signInEmail, passkey: vi.fn() }, linkSocial } }));

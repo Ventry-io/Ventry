@@ -33,6 +33,7 @@ import { deleteEventMedia, isCommunityUpload, storageObjectFromUrl } from "./sup
 
 beforeEach(() => {
   vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
+  vi.stubEnv("SUPABASE_API_KEY", "test-key");
   vi.stubEnv("SUPABASE_BUCKET_ID", "Ventry Profile Pictures");
   vi.stubEnv("SUPABASE_BANNERS_BUCKET_ID", "banners");
   store.clear();

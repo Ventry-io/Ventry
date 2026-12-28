@@ -19,6 +19,7 @@ echo "$*" >> "$FAKE_LOG"
 args=" $* "
 case "$args" in
   *" network inspect "*) exit "\${FAKE_NETWORK_EXIT:-0}" ;;
+  *" env-check.mjs runtime "*) echo "TURNSTILE_ENABLED is missing"; echo "SENTINEL" >&2; exit "\${FAKE_CHECK_EXIT:-0}" ;;
   *" run --rm migrate "*) exit "\${FAKE_MIGRATE_EXIT:-0}" ;;
   *" up -d --wait --wait-timeout 300 app "*) exit "\${FAKE_APP_EXIT:-0}" ;;
   *"--format {{.Label \\"com.docker.compose.project\\"}}"*) printf '%s\\n' \${FAKE_PROJECTS:-} ;;
@@ -103,6 +104,7 @@ test("deploys by digest, migrates before starting the app, and keeps secrets acr
 
   const env = readFileSync(join(instance(7), ".env"), "utf8");
   assert.match(env, /^PREVIEW_URL=https:\/\/pr-7\.dev\.example\.org$/m);
+  assert.match(env, /^PREVIEW_HOSTNAME=pr-7\.dev\.example\.org$/m);
   assert.match(env, /^PREVIEW_PROJECT=ventry-pr-7$/m);
   assert.match(env, /^JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n/m);
   const secret = env.match(/^BETTER_AUTH_SECRET=([0-9a-f]{64})$/m)[1];
@@ -142,6 +144,15 @@ test("leaves the running app alone when migrations fail", () => {
   const result = ssh("deploy", `deploy 7 ${SHA} ${D1} ${D2} 100`, { FAKE_MIGRATE_EXIT: "1" });
   assert.equal(result.status, 1);
   assert.ok(!result.calls.some((call) => call.endsWith(" app")));
+});
+
+test("checks the environment before migrations and leaves the running app alone when it is invalid", () => {
+  const { ssh } = setup();
+  const result = ssh("deploy", `deploy 7 ${SHA} ${D1} ${D2} 100`, { FAKE_CHECK_EXIT: "1" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /TURNSTILE_ENABLED is missing/);
+  assert.doesNotMatch(result.stdout + result.stderr, /SENTINEL/);
+  assert.ok(!result.calls.some((call) => call.includes("run --rm migrate") || call.includes(" up ")));
 });
 
 test("refuses live Stripe keys and OAuth client secrets in app.env", () => {

@@ -1,4 +1,5 @@
 // Version 4 has no default export, although its types still promise one.
+import { serverEnv } from "@/env/server";
 import { generateRequestDetails } from "web-push";
 import { prisma } from "@/lib/prisma/prisma";
 import { isPushEndpoint } from "./endpoint";
@@ -11,8 +12,8 @@ export type PushMessage = { title: string; body?: string | null; link?: string |
 
 /** Null while the deployment has no VAPID keys. Everything except push works without them. */
 export function pushConfig() {
-  const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, BETTER_AUTH_URL } = process.env;
-  const subject = process.env.VAPID_SUBJECT || BETTER_AUTH_URL;
+  const { VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, BETTER_AUTH_URL } = serverEnv;
+  const subject = serverEnv.VAPID_SUBJECT || BETTER_AUTH_URL;
   return publicKey && privateKey && subject ? { publicKey, privateKey, subject } : null;
 }
 

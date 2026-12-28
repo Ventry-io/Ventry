@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { appUrl } from "@/lib/app-url";
 import type { TelegramBot } from "@/generated/prisma/client";
@@ -10,8 +11,8 @@ export const botIdFromToken = (token: string) => BigInt(token.split(":")[0]);
 
 // ponytail: key derives from BETTER_AUTH_SECRET; rotating it orphans stored bot tokens (owners re-enter them). Add a dedicated key + re-encrypt job if rotation becomes routine.
 const key = () => {
-  if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not set");
-  return createHash("sha256").update(`telegram-bot-token:${process.env.BETTER_AUTH_SECRET}`).digest();
+  if (!serverEnv.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not set");
+  return createHash("sha256").update(`telegram-bot-token:${serverEnv.BETTER_AUTH_SECRET}`).digest();
 };
 
 export function encryptSecret(plain: string) {
@@ -37,7 +38,7 @@ export function safeEqual(a: string, b: string) {
 
 /** The platform-wide bot, configured via env. null when Telegram is not set up. */
 export function officialBot(): Bot | null {
-  const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_USERNAME: username, TELEGRAM_WEBHOOK_SECRET: webhookSecret } = process.env;
+  const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_BOT_USERNAME: username, TELEGRAM_WEBHOOK_SECRET: webhookSecret } = serverEnv;
   if (!token || !username || !webhookSecret || !BOT_TOKEN.test(token)) return null;
   return { key: "official", telegramId: botIdFromToken(token), username, token, webhookSecret, organizationId: null };
 }

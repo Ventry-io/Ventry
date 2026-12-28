@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -9,10 +10,6 @@ import { sendMail } from "@/lib/mail";
 import { createNotification } from "@/lib/notifications";
 import OrgInvitationMail from "@/components/emails/OrgInvitationMail";
 import { crewAssignmentSchema } from "@/types/schemas/crew";
-
-function getAppBaseUrl() {
-  return process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
-}
 
 const createInvitationSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -175,7 +172,7 @@ export async function POST(
   });
 
   const inviterName = org.owner.user.name || "An organizer";
-  const acceptUrl = `${getAppBaseUrl()}/admin/invite/${invitation.token}`;
+  const acceptUrl = `${appUrl()}/admin/invite/${invitation.token}`;
   const expiresAtFormatted = expiresAt.toLocaleDateString("en-GB", {
     year: "numeric",
     month: "long",

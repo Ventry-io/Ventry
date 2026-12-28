@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import ErrorCorrectLevel from "qr.js/lib/ErrorCorrectLevel";
 import { escapeHtml } from "@/lib/helpers/html";
 import { ticketQrToken } from "@/lib/tickets/qr-token";
@@ -388,7 +389,7 @@ export class BadgeImageError extends Error {}
 
 async function badgeImageDataUrl(imageUrl: string) {
   const url = new URL(imageUrl);
-  const storageOrigin = process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : null;
+  const storageOrigin = serverEnv.SUPABASE_URL ? new URL(serverEnv.SUPABASE_URL).origin : null;
   const storageImage = url.origin === storageOrigin && url.pathname.startsWith("/storage/v1/object/");
   const profileImage = isOAuthAvatarUrl(imageUrl);
   if (url.username || url.password || (!storageImage && !profileImage)) {

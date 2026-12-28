@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -20,8 +21,8 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 const isLocalDatabase = (url = "") => URL.canParse(url) && /^postgres(ql)?:$/.test(new URL(url).protocol) && LOCAL.includes(new URL(url).hostname);
 
 function isAllowed(req: NextRequest) {
-  const { NODE_ENV, DATABASE_URL, DEBUG_API_SECRET: secret = "" } = process.env;
-  return NODE_ENV === "development" && req.headers.get("host") === HOST && isLocalDatabase(DATABASE_URL)
+  const { DATABASE_URL, DEBUG_API_SECRET: secret = "" } = serverEnv;
+  return process.env.NODE_ENV === "development" && req.headers.get("host") === HOST && isLocalDatabase(DATABASE_URL)
     && secret.length >= MIN_SECRET && timingSafeEqual(digest(req.headers.get("x-debug-secret") ?? ""), digest(secret));
 }
 

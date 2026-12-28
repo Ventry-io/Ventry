@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { GiphyFetch } from "@giphy/js-fetch-api";
 import { getSession } from "@/lib/auth/session";
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const apiKey = process.env.GIPHY_API_KEY;
+  const apiKey = serverEnv.GIPHY_API_KEY;
   if (!apiKey) {
     recordHealthSignal("giphy", { success: false, durationMs: 0, error: "Health check giphy failed", code: "MISSING_API_KEY" });
     return NextResponse.json({ error: "Giphy not configured" }, { status: 503 });

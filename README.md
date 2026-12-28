@@ -2,6 +2,11 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+For local development, copy [`.env.example`](.env.example) to `.env` if it does not exist.
+Generate `BETTER_AUTH_SECRET` with `openssl rand -hex 32`. Keep existing secrets when updating a configuration.
+[docs/environment.md](docs/environment.md) explains the variables, how to add one and how deployments check them.
+The database and Redis URLs match the local Compose services. Set SMTP credentials for verification emails and password resets.
+
 Generate the HTTPS certificates once, then choose a development host:
 
 ```bash
@@ -63,7 +68,18 @@ This repository ships a branch-based Docker deployment workflow:
 - `dev` builds and pushes `harbor.m-loeffler.de/ventry:dev`, then updates `/docker/ventry/docker-compose.dev.yml`
 - `main` builds and pushes `harbor.m-loeffler.de/ventry:main`, then updates `/docker/ventry/docker-compose.main.yml`
 
-Example compose files and environment templates for the server live in [.docker/docker-compose.dev.yml](/home/ven/Projekte/Gewerbe/Ventry/.docker/docker-compose.dev.yml), [.docker/docker-compose.main.yml](/home/ven/Projekte/Gewerbe/Ventry/.docker/docker-compose.main.yml), [.docker/.dev.env.example](/home/ven/Projekte/Gewerbe/Ventry/.docker/.dev.env.example), and [.docker/.prod.env.example](/home/ven/Projekte/Gewerbe/Ventry/.docker/.prod.env.example).
+| Environment | Template | Target next to the Compose file |
+| --- | --- | --- |
+| Dev server | [`.dev.env.example`](.docker/.dev.env.example) | `.dev.env` |
+| Production | [`.prod.env.example`](.docker/.prod.env.example) | `.prod.env` |
+| [PR previews](docs/pr-previews.md) | [`app.env.example`](.docker/preview/app.env.example) | `app.env` shared by previews. `preview.sh` generates each instance's `.env`. |
+| [Venuva PostgreSQL](docs/SELF_HOSTED_POSTGRES.md) | [`.env.example`](.docker/postgres/.env.example) | `.env` in the PostgreSQL stack |
+
+Use the server templates for both Ventry and Venuva. Set the deployment's own URLs, trusted origins,
+Turnstile keys and hostname, database and secrets. Keep env files private (`chmod 600`).
+A deployment stops before migrations if a required variable is missing. The old container keeps serving.
+`NEXT_PUBLIC_*` values are public and fixed at build time. Rebuild the image when changing them.
+CI supplies the brand, Git commit, tag and build date.
 
 Recommended database split:
 
@@ -72,16 +88,17 @@ Recommended database split:
 
 Using a live copy of the production database for `dev` is a bad default. It increases the risk of accidental email sends, payment/webhook side effects, and destructive test changes. If you need realistic data, use a sanitized snapshot and restore it into the dev schema or a separate dev database.
 
-Required GitHub Actions secrets:
+GitHub Actions secrets for [deploy.yml](.github/workflows/deploy.yml)
 
-- `HARBOR_USER`
-- `HARBOR_PASSWORD`
-- `DEPLOY_SSH_PRIVATE_KEY`
-- `DEV_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-- optional: `MAIN_NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-- optional: `DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY` (see [Cloudflare Turnstile](#cloudflare-turnstile))
-- optional: `DEV_BETTER_AUTH_URL`
-- optional: `MAIN_BETTER_AUTH_URL`
+- Registry access uses `HARBOR_REGISTRY`, `HARBOR_USER` and `HARBOR_PASSWORD`.
+- SSH uses `DEPLOY_HOST`, `DEPLOY_USER` and `DEPLOY_SSH_PRIVATE_KEY`. Prefix each with `VENUVA_` for Venuva.
+- `DEV_DATABASE_URL` and `MAIN_DATABASE_URL` are for the migrations of the Ventry stacks. Venuva migrates on its server with the stack's env file.
+- Prefix the following build settings with `DEV_`, `MAIN_`, `VENUVA_DEV_` or `VENUVA_MAIN_` for the target deployment.
+
+  | Setting | When needed |
+  | --- | --- |
+  | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Required for Stripe payments. |
+  | `BETTER_AUTH_URL` | Override the workflow default when the deployment URL differs. |
 
 Expected Caddy routing on the server:
 
@@ -111,14 +128,15 @@ Login, registration, social sign-in and passkey login are protected by [Cloudfla
 
 | Variable | Where | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | build time (Docker build arg / GitHub secret) and `.env` | Renders the widget. It is inlined into the build. |
-| `TURNSTILE_SECRET_KEY` | server env only | Verifies tokens with Cloudflare. Never expose it to the client. |
-| `TURNSTILE_HOSTNAMES` | server env, optional | Comma-separated hostnames that a token must come from, for example `ventry.m-loeffler.de`. |
+| `TURNSTILE_ENABLED` | server env, required | `true` or `false`. Any other value blocks login and registration. |
+| `TURNSTILE_SITE_KEY` | server env | Renders the widget. The server passes it to the page, so a change needs a restart but no new image. |
+| `TURNSTILE_SECRET_KEY` | server env | Verifies tokens with Cloudflare. Never expose it to the client. |
+| `TURNSTILE_HOSTNAMES` | server env | Comma-separated hostnames that a token must come from, for example `ventry.m-loeffler.de`. Matched exactly. |
 
-- **Disabled:** leave both keys empty. This is the default for local development.
-- **Enabled:** set both keys. If only one is set, every login and registration is rejected (fail closed).
-- **Local development with Turnstile:** use Cloudflare's [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Site key `1x00000000000000000000AA` with secret `1x0000000000000000000000000000000AA` always passes, and site key `2x00000000000000000000AB` always fails. Leave `TURNSTILE_HOSTNAMES` empty, because test tokens don't report your hostname.
-- **Self-hosting:** create a widget in the Cloudflare dashboard for your domain, set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` as a build arg (`docker build --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY=...`) and in the env file, and put `TURNSTILE_SECRET_KEY` only in the server env file.
+- **Off:** set `TURNSTILE_ENABLED=false`, for example for local development.
+- **On:** set `TURNSTILE_ENABLED=true` and the other three variables. A deployment with a missing one does not start.
+- **Local development with Turnstile:** use Cloudflare's [test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Site key `1x00000000000000000000AA` with secret `1x0000000000000000000000000000000AA` always passes, and site key `2x00000000000000000000AB` always fails. Set `TURNSTILE_HOSTNAMES=example.com`, the hostname that test tokens report.
+- **Self-hosting:** create a widget in the Cloudflare dashboard for your domain and set all four variables in the server env file.
 
 ## Media storage (Supabase)
 

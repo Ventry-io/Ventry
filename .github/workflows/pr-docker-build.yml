@@ -110,7 +110,9 @@ jobs:
           outputs: ${{ env.PREVIEW == 'true' && format('type=docker,dest={0}/preview-app.tar', runner.temp) || '' }}
           tags: preview-app:${{ github.event.workflow_run.head_sha }}
           build-args: |
+            APP_ENV=staging
             BETTER_AUTH_URL=${{ env.PREVIEW_URL }}
+            NEXT_PUBLIC_BRAND_NAME=Ventry
             NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${{ steps.build_metadata.outputs.stripe_key }}
             NEXT_PUBLIC_GIT_COMMIT=${{ steps.build_metadata.outputs.commit }}
             NEXT_PUBLIC_GIT_TAG=${{ steps.build_metadata.outputs.tag }}
@@ -192,6 +194,26 @@ jobs:
           if [[ "$state" != "open" || "$head" != "$SHA" || "$base" != "dev" ]]; then
             echo "PR #$PR moved on (state=$state, head=$head, base=$base); not deploying $SHA."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check required GitHub secrets and variables
+        if: steps.guard.outputs.skip != 'true'
+        env:
+          HARBOR_REGISTRY: ${{ secrets.HARBOR_REGISTRY }}
+          PREVIEW_HARBOR_USER: ${{ secrets.PREVIEW_HARBOR_USER }}
+          PREVIEW_HARBOR_PASSWORD: ${{ secrets.PREVIEW_HARBOR_PASSWORD }}
+          PREVIEW_DEPLOY_SSH_KEY: ${{ secrets.PREVIEW_DEPLOY_SSH_KEY }}
+          PREVIEW_SSH_KNOWN_HOSTS: ${{ vars.PREVIEW_SSH_KNOWN_HOSTS }}
+          PREVIEW_DEPLOY_USER: ${{ vars.PREVIEW_DEPLOY_USER }}
+          PREVIEW_DEPLOY_HOST: ${{ vars.PREVIEW_DEPLOY_HOST }}
+        run: |
+          missing=()
+          for name in HARBOR_REGISTRY PREVIEW_HARBOR_USER PREVIEW_HARBOR_PASSWORD PREVIEW_DEPLOY_SSH_KEY PREVIEW_SSH_KNOWN_HOSTS PREVIEW_DEPLOY_USER PREVIEW_DEPLOY_HOST; do
+            [[ -n "${!name//[[:space:]]/}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing GitHub secrets or variables: ${missing[*]}"
+            exit 1
           fi
 
       - name: Check out deployment scripts (default branch, never PR code)

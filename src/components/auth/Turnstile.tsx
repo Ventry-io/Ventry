@@ -9,9 +9,8 @@ type TurnstileApi = {
   remove: (id: string) => void;
 };
 
-export const turnstileEnabled = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-
-export default function Turnstile({ onChange }: { onChange: (token: string) => void }) {
+/** siteKey comes from the server at request time, so one image can serve deployments with different keys. */
+export default function Turnstile({ siteKey, onChange }: { siteKey: string; onChange: (token: string) => void }) {
   const container = useRef<HTMLDivElement>(null);
   const callback = useRef(onChange);
   const [ready, setReady] = useState(false);
@@ -23,15 +22,14 @@ export default function Turnstile({ onChange }: { onChange: (token: string) => v
     const api = (window as unknown as { turnstile?: TurnstileApi }).turnstile;
     if (!ready || !container.current || !api) return;
     const id = api.render(container.current, {
-      sitekey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+      sitekey: siteKey,
       action: "authenticate",
       callback: (token: string) => { setError(false); callback.current(token); },
       "expired-callback": () => callback.current(""),
       "error-callback": () => { callback.current(""); setError(true); },
     });
     return () => { api.remove(id); callback.current(""); };
-  }, [ready, attempt]);
-  if (!turnstileEnabled) return null;
+  }, [ready, attempt, siteKey]);
   return <Box sx={{ my: 2 }}>
     <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" onReady={() => setReady(true)} onError={() => setError(true)} />
     <Typography role="status" variant="body2">{ready ? "Complete the security check before continuing." : "Loading security check…"}</Typography>

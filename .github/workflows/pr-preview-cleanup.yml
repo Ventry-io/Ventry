@@ -64,6 +64,25 @@ jobs:
       HARBOR_PASSWORD: ${{ secrets.PREVIEW_HARBOR_PASSWORD }}
 
     steps:
+      - name: Check required GitHub secrets and variables
+        env:
+          HARBOR_REGISTRY: ${{ secrets.HARBOR_REGISTRY }}
+          PREVIEW_HARBOR_USER: ${{ secrets.PREVIEW_HARBOR_USER }}
+          PREVIEW_HARBOR_PASSWORD: ${{ secrets.PREVIEW_HARBOR_PASSWORD }}
+          PREVIEW_CLEANUP_SSH_KEY: ${{ secrets.PREVIEW_CLEANUP_SSH_KEY }}
+          PREVIEW_SSH_KNOWN_HOSTS: ${{ vars.PREVIEW_SSH_KNOWN_HOSTS }}
+          PREVIEW_DEPLOY_USER: ${{ vars.PREVIEW_DEPLOY_USER }}
+          PREVIEW_DEPLOY_HOST: ${{ vars.PREVIEW_DEPLOY_HOST }}
+        run: |
+          missing=()
+          for name in HARBOR_REGISTRY PREVIEW_HARBOR_USER PREVIEW_HARBOR_PASSWORD PREVIEW_CLEANUP_SSH_KEY PREVIEW_SSH_KNOWN_HOSTS PREVIEW_DEPLOY_USER PREVIEW_DEPLOY_HOST; do
+            [[ -n "${!name//[[:space:]]/}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing GitHub secrets or variables: ${missing[*]}"
+            exit 1
+          fi
+
       - name: Check out cleanup scripts (default branch)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

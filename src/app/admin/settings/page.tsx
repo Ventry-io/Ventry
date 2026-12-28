@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth } from "@/lib/auth/admin";
 import { redirect } from "next/navigation";
@@ -54,7 +55,7 @@ async function AdminSettingsPageContent() {
                 <Typography variant="h6" gutterBottom>Payout Settings</Typography>
                 <Divider sx={{ mb: 3 }} />
                 
-                <StripeEmbeddedConnect isConnected={isConnected} supportEmail={process.env.SUPPORT_EMAIL} />
+                <StripeEmbeddedConnect isConnected={isConnected} supportEmail={serverEnv.SUPPORT_EMAIL} />
             </Paper>
         </Box>
     );

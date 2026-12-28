@@ -23,7 +23,8 @@ import { EventSiteFrame, EventSiteHeader, EventSiteStyles, pageBackgroundSx } fr
 import EventSiteNav from "@/components/events/site/EventSiteNav";
 import type { SiteContext } from "@/components/events/site/PageBlocks";
 import { loadTelegramFeeds } from "@/lib/events/telegram";
-import { buildSiteCss, storageHost } from "@/lib/events/page-css";
+import { buildSiteCss } from "@/lib/events/page-css";
+import { storageHost } from "@/lib/events/storage-host";
 import { normalizeEventPage } from "@/types/schemas/event/page";
 import { ticketPriceLabel } from "@/lib/events/pricing";
 import { centsToEuros } from "@/lib/money";

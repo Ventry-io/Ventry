@@ -9,6 +9,12 @@ npm run build
 npm run lint                 # ESLint
 npm run check                # Biome lint (no formatting)
 
+# Environment variables (docs/environment.md)
+npm run env:generate         # rewrite the env templates from src/env/definitions.ts
+npm run env:check            # templates, Dockerfile, workflows and Compose files match the definitions
+npm run env:check:build      # validate the build variables of the current shell
+npm run env:check:runtime    # validate .env and the current shell
+
 # Tests
 npm run test                 # vitest --run (all)
 npm run test:watch

@@ -1,3 +1,5 @@
+import { appUrl } from "@/lib/app-url";
+import { serverEnv } from "@/env/server";
 import { betterAuth } from "better-auth";
 import { verifyTurnstile } from "@/lib/auth/turnstile";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -45,9 +47,9 @@ export const auth = betterAuth({
     advanced: {
         cookiePrefix,
     },
-    baseURL: process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443",
+    baseURL: appUrl(),
     trustedOrigins: getTrustedOrigins(),
-    secret: process.env.BETTER_AUTH_SECRET,
+    secret: serverEnv.BETTER_AUTH_SECRET,
     plugins: [
         passkey(),
         lastLoginMethod(),
@@ -348,8 +350,8 @@ export const auth = betterAuth({
         google: {
             enabled: true,
             prompt: "select_account", // Always choose a google account on login
-            clientId: process.env.GOOGLE_CLIENT_ID || "",
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+            clientId: serverEnv.GOOGLE_CLIENT_ID || "",
+            clientSecret: serverEnv.GOOGLE_CLIENT_SECRET || "",
             mapProfileToUser(profile) {
                 const clamped = clampDisplayName(profile.name);
                 return {
@@ -364,8 +366,8 @@ export const auth = betterAuth({
         },
         github: {
             enabled: true,
-            clientId: process.env.GITHUB_CLIENT_ID || "",
-            clientSecret: process.env.GITHUB_CLIENT_SECRET || "",
+            clientId: serverEnv.GITHUB_CLIENT_ID || "",
+            clientSecret: serverEnv.GITHUB_CLIENT_SECRET || "",
             mapProfileToUser(profile) {
                 const clamped = clampDisplayName(profile.name || profile.login);
                 return {

@@ -1,6 +1,7 @@
+import { serverEnv } from "@/env/server";
 import Redis from 'ioredis';
 
-const redisUrl = process.env.REDIS_URL;
+const redisUrl = serverEnv.REDIS_URL;
 
 let redisClient: Redis | null = null;
 

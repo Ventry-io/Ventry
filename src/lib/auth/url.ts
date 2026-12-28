@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import type { NextRequest } from 'next/server';
 
 /**
@@ -13,7 +14,7 @@ import type { NextRequest } from 'next/server';
  */
 export function getBaseUrl(request?: NextRequest): string {
     // Priority 1: Environment variable
-    const envUrl = process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL;
+    const envUrl = serverEnv.BETTER_AUTH_URL || serverEnv.NEXTAUTH_URL;
     if (envUrl) {
         return envUrl;
     }

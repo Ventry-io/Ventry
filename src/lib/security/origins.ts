@@ -1,3 +1,5 @@
+import { serverEnv } from "@/env/server";
+
 const DEFAULT_ORIGINS = [
   "https://local.dev:3443",
   "https://ventry.localhost:3443",
@@ -31,15 +33,15 @@ export function getTrustedOrigins(): string[] {
   const origins = new Set(process.env.NODE_ENV === "production" ? [] : DEFAULT_ORIGINS);
 
   for (const key of ENV_URL_KEYS) {
-    const origin = normalizeOrigin(process.env[key]);
+    const origin = normalizeOrigin(serverEnv[key]);
     if (origin) {
       origins.add(origin);
     }
   }
 
-  const explicitOrigins = process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? [];
+  const explicitOrigins = serverEnv.BETTER_AUTH_TRUSTED_ORIGINS ?? [];
   for (const value of explicitOrigins) {
-    const origin = normalizeOrigin(value.trim());
+    const origin = normalizeOrigin(value);
     if (origin) {
       origins.add(origin);
     }

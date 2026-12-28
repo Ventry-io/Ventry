@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createServerEnv } from "@/env/server";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "./oauth-proxy";
 
 const secret = "p".repeat(32);
-const env = (values: Record<string, string>) => values as NodeJS.ProcessEnv;
+const env = (values: Record<string, string>) => createServerEnv(values);
 
 describe("OAuth proxy config", () => {
     it("is disabled without OAUTH_PROXY_SECRET, so production loads no plugin", () => {

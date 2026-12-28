@@ -47,6 +47,7 @@ describe("GET /api/health", () => {
     vi.stubEnv("GIPHY_API_KEY", "test-key");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_key");
     vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+    vi.stubEnv("SUPABASE_API_KEY", "test-key");
     vi.stubEnv("SMTP_HOST", "smtp.test");
     vi.stubEnv("TELEGRAM_BOT_TOKEN", `12345:${"a".repeat(35)}`);
     vi.stubEnv("TELEGRAM_BOT_USERNAME", "VentryTestBot");

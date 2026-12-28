@@ -1,3 +1,4 @@
+import { type ServerEnv, serverEnv } from "@/env/server";
 import { oAuthProxy } from "better-auth/plugins";
 
 // Endpoints that turn an encrypted, proxied OAuth profile into a local session.
@@ -26,7 +27,7 @@ function httpsOrigin(value: string | undefined) {
  * Disabled (null) unless OAUTH_PROXY_SECRET is set, so production never loads it.
  * Misconfiguration throws at startup instead of silently weakening authentication.
  */
-export function getOAuthProxyConfig(env: NodeJS.ProcessEnv = process.env): OAuthProxyConfig | null {
+export function getOAuthProxyConfig(env: ServerEnv = serverEnv): OAuthProxyConfig | null {
     const secret = env.OAUTH_PROXY_SECRET;
     if (!secret) return null;
     if (secret.length < 32) throw new Error("OAUTH_PROXY_SECRET must be at least 32 characters");

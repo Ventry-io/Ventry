@@ -1,7 +1,6 @@
 "use client";
 
 import type React from "react";
-import { turnstileEnabled } from "./Turnstile";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -25,7 +24,7 @@ import { getCallbackPath } from "@/lib/auth/callback";
 export type LinkProvider = "google" | "github";
 
 /** linkProvider: after a successful login, link this provider (the "account already exists" flow). */
-export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
+export default function LoginForm({ callbackUrl, captchaRequired = false, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaRequired?: boolean; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
     const [formData, setFormData] = useState({
         email: "",
         password: ""
@@ -196,7 +195,7 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                     variant="contained"
                     color={buttonColor}
                     sx={buttonSx}
-                    disabled={loading || success || turnstileEnabled && !captchaToken}
+                    disabled={loading || success || captchaRequired && !captchaToken}
                 >
                     <span style={{
                         visibility: (loading || success) ? "hidden" : "visible",
@@ -215,7 +214,7 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                 </Box>
 
                 <LoginMethodBox>
-                    <Button variant="outlined" fullWidth onClick={() => void doPasskeyLogin()} disabled={loading || success || turnstileEnabled && !captchaToken}>
+                    <Button variant="outlined" fullWidth onClick={() => void doPasskeyLogin()} disabled={loading || success || captchaRequired && !captchaToken}>
                     <Icon className="fa-solid fa-fingerprint" sx={{ mr: 1 }} />
                         Log in with a passkey
                     </Button>

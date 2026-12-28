@@ -1,8 +1,9 @@
+import { serverEnv } from "@/env/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getCheckInEligibility, type CheckInEligibilityInput } from "./check-in";
 
 function secret() {
-  const value = process.env.BETTER_AUTH_SECRET;
+  const value = serverEnv.BETTER_AUTH_SECRET;
   if (!value) throw new Error("BETTER_AUTH_SECRET is required to sign ticket QR codes");
   return value;
 }

@@ -1,3 +1,4 @@
+import { type ServerEnv, serverEnv } from "@/env/server";
 import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma/prisma";
 import { stripe } from "@/lib/stripe";
@@ -13,19 +14,13 @@ import { telegram } from "@/lib/telegram/client";
 import { TelegramError } from "@/lib/telegram/errors";
 
 const CHECK_TIMEOUT_MS = 10_000;
-const configuredCacheTtlMs = Number(process.env.CACHE_TTL_MS);
-const CACHE_TTL_MS = Number.isSafeInteger(configuredCacheTtlMs) && configuredCacheTtlMs > 0
-  ? configuredCacheTtlMs
-  : 30_000;
+const CACHE_TTL_MS = serverEnv.CACHE_TTL_MS;
 // SELECT 1 may be a billable Prisma Postgres operation, so one success, from real traffic or the probe,
 // stays valid for an hour.
 const SQL_MAX_AGE_MS = 60 * 60_000;
 // pg_isready and Redis PING; also the longest a failure is cached before retrying.
 const DEPENDENCY_MAX_AGE_MS = 60_000;
-const configuredGiphyTtlMs = Number(process.env.GIPHY_CACHE_TTL_MS);
-const GIPHY_CACHE_TTL_MS = Number.isSafeInteger(configuredGiphyTtlMs) && configuredGiphyTtlMs > 0
-  ? configuredGiphyTtlMs
-  : 5 * 60_000;
+const GIPHY_CACHE_TTL_MS = serverEnv.GIPHY_CACHE_TTL_MS;
 
 type Dependency = {
   /** Required dependencies turn the overall status into "error"; optional ones into "degraded". */
@@ -33,7 +28,7 @@ type Dependency = {
   /** A success older than this is never reported as healthy; the check is rerun instead. */
   maxAgeMs: number;
   /** Optional integrations are "disabled", not failed, while this env var is empty. */
-  enabledBy?: string;
+  enabledBy?: keyof ServerEnv;
   /**
    * Real traffic records signals (Prisma query extension, Giphy searches); the check only probes when
    * no signal is recent. A failure stays authoritative for this long before a probe retries.
@@ -66,7 +61,7 @@ const runningChecks = new Set<string>();
 
 /** Dependency details are recon data (#121): only with HEALTH_DETAILS_TOKEN. Deploy checks need the status code only. */
 function mayReadDetails(req: Request) {
-  const expected = process.env.HEALTH_DETAILS_TOKEN;
+  const expected = serverEnv.HEALTH_DETAILS_TOKEN;
   const given = req.headers.get("x-health-token");
   if (!expected || !given) return false;
   const a = Buffer.from(given), b = Buffer.from(expected);
@@ -105,7 +100,7 @@ export async function GET(req: Request) {
 }
 
 function getResult(name: string, dependency: Dependency): Promise<CheckResult> {
-  if (dependency.enabledBy && !process.env[dependency.enabledBy]) {
+  if (dependency.enabledBy && !serverEnv[dependency.enabledBy]) {
     return Promise.resolve({ success: false, durationMs: 0, code: "NOT_CONFIGURED" });
   }
   if (dependency.observed) return getObservedResult(name, dependency, dependency.observed.failureMaxAgeMs);
@@ -202,7 +197,7 @@ async function checkStripe() {
 
 async function checkGiphy() {
   // GIPHY_API_KEY is checked by `enabledBy` before this runs.
-  const gf = new GiphyFetch(process.env.GIPHY_API_KEY ?? "");
+  const gf = new GiphyFetch(serverEnv.GIPHY_API_KEY ?? "");
   await gf.trending({ limit: 1, rating: "g" });
   return true;
 }

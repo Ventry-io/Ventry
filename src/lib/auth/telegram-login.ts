@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { genericOAuth } from "better-auth/plugins";
 import { prisma } from "@/lib/prisma/prisma";
 import { isPlaceholderEmail, placeholderEmail } from "@/lib/user/placeholder-email";
@@ -54,7 +55,7 @@ export async function onTelegramAccountCreated(account: { userId: string; accoun
   });
   // The user may already be connected with a different Telegram account; never attach this chat to them then.
   const owner = await prisma.telegramAccount.findUnique({ where: { telegramId }, select: { userId: true } });
-  const botId = process.env.TELEGRAM_LOGIN_CLIENT_ID;
+  const botId = serverEnv.TELEGRAM_LOGIN_CLIENT_ID;
   if (owner?.userId !== account.userId || !botId) return;
   // ponytail: assumes the user kept "allow messages" (telegram:bot_access) ticked; if not, the first send gets a 403 and
   // the chat flips to canPost=false. Read the granted scope from the token response if that turns out noisy.
@@ -81,8 +82,8 @@ export function provesPlaceholderReplacement(data: { email?: unknown }, token: u
 
 /** "Continue with Telegram" (OIDC sign-in and sign-up). Off unless the BotFather Login Widget client id and secret are configured. */
 export function telegramLoginPlugins() {
-  const clientId = process.env.TELEGRAM_LOGIN_CLIENT_ID;
-  const clientSecret = process.env.TELEGRAM_LOGIN_CLIENT_SECRET;
+  const clientId = serverEnv.TELEGRAM_LOGIN_CLIENT_ID;
+  const clientSecret = serverEnv.TELEGRAM_LOGIN_CLIENT_SECRET;
   if (!clientId || !clientSecret) return [];
   return [genericOAuth({
     config: [{

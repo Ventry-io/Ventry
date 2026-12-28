@@ -11,16 +11,17 @@ RUN npm ci
 # Rebuild the source code only when needed
 FROM base AS builder
 WORKDIR /app
+# npm run env:check fails if a build variable of src/env/definitions.ts has no ARG and ENV here.
+ARG APP_ENV=production
 ARG BETTER_AUTH_URL=https://ventry.m-loeffler.de
 ARG NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
-ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=
 ARG NEXT_PUBLIC_BRAND_NAME=Ventry
 ARG NEXT_PUBLIC_GIT_COMMIT=
 ARG NEXT_PUBLIC_GIT_TAG=
 ARG NEXT_PUBLIC_BUILD_DATE=
+ENV APP_ENV=$APP_ENV
 ENV BETTER_AUTH_URL=$BETTER_AUTH_URL
 ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=$NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NEXT_PUBLIC_BRAND_NAME=$NEXT_PUBLIC_BRAND_NAME
 ENV NEXT_PUBLIC_GIT_COMMIT=$NEXT_PUBLIC_GIT_COMMIT
 ENV NEXT_PUBLIC_GIT_TAG=$NEXT_PUBLIC_GIT_TAG
@@ -31,7 +32,7 @@ COPY . .
 
 ENV DATABASE_URL="postgresql://dummy:dummy@localhost/dummy"
 ENV BETTER_AUTH_SECRET="build-placeholder"
-RUN npx prisma generate && npm run build:docker
+RUN npm run env:check:build && npx prisma generate && npm run build:docker && npm run env:bundle
 
 # One-off `prisma migrate deploy` image for PR previews (built with --target migrate).
 # It sits before `runner` so the default target is unchanged.
@@ -73,6 +74,8 @@ COPY --from=builder /app/public ./public
 # https://nextjs.org/docs/advanced-features/output-file-tracing
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Validates the environment of the target server before a deployment: node env-check.mjs runtime
+COPY --from=builder --chown=nextjs:nodejs /app/env-check.mjs ./env-check.mjs
 
 USER nextjs
 

@@ -268,8 +268,10 @@ describe('Unlinking accounts', () => {
 
 describe('Turnstile authentication boundary', () => {
   it('blocks direct login and registration requests, including server API calls', async () => {
-    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', 'test-site');
+    vi.stubEnv('TURNSTILE_ENABLED', 'true');
+    vi.stubEnv('TURNSTILE_SITE_KEY', 'test-site');
     vi.stubEnv('TURNSTILE_SECRET_KEY', 'test-secret');
+    vi.stubEnv('TURNSTILE_HOSTNAMES', 'example.com');
     try {
       for (const [path, body] of [
         ['/sign-in/email', { email: 'alice@example.com', password: 'Test-password-123!' }],
@@ -286,8 +288,7 @@ describe('Turnstile authentication boundary', () => {
       })).rejects.toMatchObject({ statusCode: 403 });
       expect(db.user).toHaveLength(1);
     } finally {
-      vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '');
-      vi.stubEnv('TURNSTILE_SECRET_KEY', '');
+      vi.stubEnv('TURNSTILE_ENABLED', 'false');
     }
   });
 });

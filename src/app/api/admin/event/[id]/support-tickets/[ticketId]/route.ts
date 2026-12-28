@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma";
@@ -19,10 +20,6 @@ const updateSupportTicketSchema = z
   .refine((data) => data.status !== undefined || data.adminResponse !== undefined, {
     message: "Provide at least one field to update",
   });
-
-function getAppBaseUrl() {
-  return process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
-}
 
 const updatedTicketInclude = {
   user: {
@@ -130,7 +127,7 @@ export async function PATCH(
 
     if ((statusChanged || responseChanged) && await allowsEventEmail(updated.user.id, existing.event.id)) {
       try {
-        const eventUrl = `${getAppBaseUrl()}/events/${existing.event.id}`;
+        const eventUrl = `${appUrl()}/events/${existing.event.id}`;
         const html = await renderComponentToHTML(SupportTicketStatusMail, {
           userName: existing.user.name || "Attendee",
           eventName: existing.event.name,

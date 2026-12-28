@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { publishNotificationEvent } from "@/lib/notifications-live";
 import { eventChannels, eventIdFromLink, type NoticeChannel } from "@/lib/notification-preferences";
@@ -9,7 +10,7 @@ import type { NotificationType } from "@/generated/prisma";
 export async function notifyTelegram(userId: string, title: string, body?: string, link?: string) {
   const eventId = eventIdFromLink(link);
   const event = eventId ? await prisma.event.findUnique({ where: { id: eventId }, select: { organizationId: true } }) : null;
-  const url = link && process.env.BETTER_AUTH_URL ? `${process.env.BETTER_AUTH_URL}${link}` : undefined;
+  const url = link && serverEnv.BETTER_AUTH_URL ? `${serverEnv.BETTER_AUTH_URL}${link}` : undefined;
   return sendTelegramToUser(userId, [title, body, url].filter(Boolean).join("\n\n"), event?.organizationId);
 }
 

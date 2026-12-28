@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import Turnstile, { turnstileEnabled } from "./Turnstile";
+import Turnstile from "./Turnstile";
 import LoginForm, { type LinkProvider } from "@/components/auth/LoginForm";
 import { useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
@@ -88,7 +88,8 @@ const STATUS_MESSAGES: Record<string, { severity: "success" | "info" | "warning"
   },
 };
 
-export default function LoginPageClient({ telegramLogin = false }: { telegramLogin?: boolean }) {
+export default function LoginPageClient({ telegramLogin = false, turnstileSiteKey = null }: { telegramLogin?: boolean; turnstileSiteKey?: string | null }) {
+  const captchaRequired = turnstileSiteKey !== null;
   const [captchaToken, setCaptchaToken] = React.useState("");
   const [captchaAttempt, setCaptchaAttempt] = React.useState(0);
   const resetCaptcha = () => { setCaptchaToken(""); setCaptchaAttempt(value => value + 1); };
@@ -172,7 +173,7 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
 
   return (
     <>
-      <Turnstile key={captchaAttempt} onChange={setCaptchaToken} />
+      {turnstileSiteKey !== null && <Turnstile key={captchaAttempt} siteKey={turnstileSiteKey} onChange={setCaptchaToken} />}
       {linkingError && <Alert severity="error">{linkingError}</Alert>}
       {/* Single mutually-exclusive status banner */}
       {resolvedStatus && (
@@ -242,25 +243,25 @@ export default function LoginPageClient({ telegramLogin = false }: { telegramLog
       )}
 
       <Stack spacing={3}>
-        <LoginForm callbackUrl={callbackUrl} captchaToken={captchaToken} resetCaptcha={resetCaptcha} linkProvider={linkProvider} />
+        <LoginForm callbackUrl={callbackUrl} captchaRequired={captchaRequired} captchaToken={captchaToken} resetCaptcha={resetCaptcha} linkProvider={linkProvider} />
         <Divider sx={{ color: "text.secondary", typography: "body2" }}>or continue with</Divider>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5}>
           {telegramLogin && (
             <LoginMethodBox>
-              <Button variant="outlined" fullWidth startIcon={<Telegram />} disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
+              <Button variant="outlined" fullWidth startIcon={<Telegram />} disabled={captchaRequired && !captchaToken} onClick={() => void handleSocialSignIn("telegram")}>
                 Telegram
               </Button>
               <LastUsedIndicator loginMethod="telegram" />
             </LoginMethodBox>
           )}
           <LoginMethodBox>
-            <Button variant="outlined" fullWidth disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
+            <Button variant="outlined" fullWidth disabled={captchaRequired && !captchaToken} onClick={() => void handleSocialSignIn("google")}>
               Google
             </Button>
             <LastUsedIndicator loginMethod="google" />
           </LoginMethodBox>
           <LoginMethodBox>
-            <Button variant="outlined" fullWidth disabled={turnstileEnabled && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
+            <Button variant="outlined" fullWidth disabled={captchaRequired && !captchaToken} onClick={() => void handleSocialSignIn("github")}>
               GitHub
             </Button>
             <LastUsedIndicator loginMethod="github" />

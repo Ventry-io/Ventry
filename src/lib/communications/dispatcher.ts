@@ -1,3 +1,4 @@
+import { type ServerEnv, serverEnv } from "@/env/server";
 import EventMessageMail from "@/components/emails/EventMessageMail";
 import type { Prisma } from "@/generated/prisma";
 import { renderComponentToHTML } from "@/lib/helpers/html";
@@ -23,10 +24,7 @@ export const BATCH_SIZE: Record<Channel, number> = { EMAIL: 50, TELEGRAM: 200, I
 const DEFAULT_INTERVAL_MS = 60_000;
 
 /** Pause between dispatcher runs; 0 disables the in-process scheduler (external cron instead). */
-export const dispatchIntervalMs = (env: NodeJS.ProcessEnv = process.env) => {
-  const ms = Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
-  return Number.isFinite(ms) ? ms : DEFAULT_INTERVAL_MS;
-};
+export const dispatchIntervalMs = (env: ServerEnv = serverEnv) => env.COMMUNICATIONS_DISPATCH_INTERVAL_MS;
 
 /**
  * Rough time until `jobs` deliveries of one channel are processed: one quota per run. Ignores retries
@@ -38,7 +36,7 @@ export function estimateDurationMs(jobs: number, channel: Channel, intervalMs = 
 
 export const MAX_ATTEMPTS = 4;
 /** Pause between sends inside a batch to stay under SMTP provider rate limits. */
-export const SEND_DELAY_MS = Number(process.env.COMMUNICATION_SEND_DELAY_MS ?? 200);
+export const SEND_DELAY_MS = serverEnv.COMMUNICATION_SEND_DELAY_MS;
 /** A delivery stuck in SENDING longer than this (crashed worker) is retried. */
 const STALE_LOCK_MS = 10 * 60_000;
 

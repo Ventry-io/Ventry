@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma/prisma";
@@ -13,10 +14,6 @@ const createSupportTicketSchema = z.object({
   subject: z.string().trim().min(5).max(120),
   description: z.string().trim().min(10).max(5000),
 });
-
-function getAppBaseUrl() {
-  return process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443";
-}
 
 const ticketRegistrationInclude = {
   user: {
@@ -167,7 +164,7 @@ export async function POST(
       },
     });
 
-    const appBaseUrl = getAppBaseUrl();
+    const appBaseUrl = appUrl();
     const eventUrl = `${appBaseUrl}/events/${registration.event.id}`;
 
     // Notify event admin(s) about new ticket.

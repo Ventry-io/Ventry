@@ -31,6 +31,9 @@ model User {
   notifyEmail          Boolean              @default(true)
   notifyTelegram       Boolean              @default(true)
   notifyInApp          Boolean              @default(true)
+  /// Push reaches only devices that the user registered, see PushSubscription.
+  notifyPush           Boolean              @default(true)
+  notifySessionReminders Boolean            @default(true)
   dateOfBirth          DateTime?
   pronouns             String?
   showAge              Boolean              @default(true)
@@ -72,6 +75,8 @@ model User {
   usernameHistory      UsernameHistory[]
   telegramAccount      TelegramAccount?
   telegramChats        TelegramChat[]
+  pushSubscriptions    PushSubscription[]
+  savedSessions        SavedSession[]
 
   @@map("user")
 }
@@ -206,6 +211,7 @@ model Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushSubscriptions PushSubscription[]
 
   @@map("session")
 }
@@ -274,6 +280,7 @@ model Event {
   roomAuditLogs       RoomAuditLog[]
   communicationCampaigns CommunicationCampaign[]
   communicationTemplates CommunicationTemplate[]
+  savedSessions       SavedSession[]
 }
 
 model CommunityPost {
@@ -407,6 +414,8 @@ model Registration {
   notificationsMuted     Boolean          @default(false)
   /// Opt-out for optional (marketing) organizer messages. Transactional notices ignore it.
   marketingOptOut         Boolean                  @default(false)
+  /// Set once the attendee was told that the payment deadline is near.
+  deadlineRemindedAt      DateTime?
   /// Early-arrival/late-departure fees owed for the confirmed room. Not a product, so not in registrationItems.
   stayFeeCents            Int                      @default(0)
   payments          Payment[]
@@ -1074,4 +1083,46 @@ model ProgramProposal {
   submissionId String                @id
   submission   ApplicationSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   createdAt    DateTime              @default(now())
+}
+
+/// A browser that receives push messages. Bound to the sign-in session: logout, revocation and password reset delete it.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  sessionId String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  /// IANA name from the device. Session times have no time zone, and the phone of a visitor shows the venue's.
+  timeZone  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+}
+
+/// A session of Event.schedule on an attendee's own schedule, with what the attendee last saw of it.
+model SavedSession {
+  id          String   @id @default(cuid())
+  userId      String
+  eventId     Int
+  /// `id` of the schedule item.
+  sessionKey  String
+  title       String
+  startTime   String
+  endTime     String
+  place       String
+  /// Time and place that the last alert was about, see sessionState().
+  alerted     String
+  /// Start time that the last reminder was about.
+  remindedFor String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId, sessionKey])
+  @@index([eventId, sessionKey])
 }

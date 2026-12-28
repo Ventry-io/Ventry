@@ -2,7 +2,8 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppHeader from "./AppHeader";
 
-vi.mock("@/lib/auth/client", () => ({ useSession: () => ({ data: null }) }));
+const auth = vi.hoisted(() => ({ session: { data: null, error: null } as { data: unknown; error: unknown } }));
+vi.mock("@/lib/auth/client", () => ({ useSession: () => auth.session }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 vi.mock("@/components/common/NotificationBell/NotificationBell", () => ({ default: () => null }));
 
@@ -105,5 +106,28 @@ describe("AppHeader health warning", () => {
     expect(signal?.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AppHeader login button", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  });
+
+  afterEach(() => {
+    cleanup();
+    auth.session = { data: null, error: null };
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the login to a signed-out visitor", () => {
+    render(<AppHeader />);
+    expect(screen.getByText("Login")).toBeInTheDocument();
+  });
+
+  it("offers no login while the session cannot be loaded", () => {
+    auth.session = { data: null, error: new TypeError("Failed to fetch") };
+    render(<AppHeader />);
+    expect(screen.queryByText("Login")).not.toBeInTheDocument();
   });
 });

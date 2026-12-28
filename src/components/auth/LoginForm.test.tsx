@@ -43,3 +43,21 @@ describe("LoginForm account linking", () => {
     expect(linkSocial).not.toHaveBeenCalled();
   });
 });
+
+describe("LoginForm stay signed in", () => {
+  beforeEach(() => { vi.clearAllMocks(); signInEmail.mockResolvedValue({ error: null }); });
+  const sent = () => waitFor(() => expect(signInEmail).toHaveBeenCalled()).then(() => signInEmail.mock.calls[0][0].rememberMe);
+
+  it("keeps the session after the browser closes", async () => {
+    await submit(<LoginForm />);
+    expect(await sent()).toBe(true);
+  });
+
+  it("ends it with the browser when the visitor unticks the box", async () => {
+    render(<LoginForm />);
+    const box = screen.getByRole("checkbox", { name: "Stay signed in on this device" });
+    fireEvent.click(box);
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(await sent()).toBe(false);
+  });
+});

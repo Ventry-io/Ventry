@@ -244,6 +244,12 @@ export default function EventRegistrationStatus({ registration, event }: EventRe
         )}
 
         {registration.status !== 'CANCELLED' && (
+          <Button fullWidth variant="outlined" component="a" href={`/companion#/${event.id}/home`}>
+            Open companion (works offline)
+          </Button>
+        )}
+
+        {registration.status !== 'CANCELLED' && (
           <Button 
             fullWidth 
             color="error" 

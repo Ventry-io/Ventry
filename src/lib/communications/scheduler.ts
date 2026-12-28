@@ -1,5 +1,6 @@
 import { CHANNELS, claimDueCampaigns, dispatchIntervalMs, processChannel } from "./dispatcher";
 import { appUrl } from "@/lib/app-url";
+import { runCompanionWatch } from "@/lib/companion/watch";
 import { pruneNotifications } from "@/lib/notifications";
 
 /**
@@ -29,6 +30,7 @@ export function startDispatchScheduler(env: NodeJS.ProcessEnv = process.env) {
     await lane("claim", () => claimDueCampaigns());
     await Promise.all([
       ...CHANNELS.map((channel) => lane(channel, () => processChannel(baseUrl, channel))),
+      lane("companion", () => runCompanionWatch()),
       lane("notification-retention", () => pruneNotifications()),
     ]);
   };

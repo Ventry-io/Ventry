@@ -99,7 +99,7 @@ async function deliver(
       ticketId: true,
       marketingOptOut: true,
       notificationsMuted: true,
-      user: { select: { name: true, email: true, notifyEmail: true, notifyTelegram: true, notifyInApp: true } },
+      user: { select: { name: true, email: true, notifyEmail: true, notifyTelegram: true, notifyInApp: true, notifyPush: true } },
     },
   });
   if (!registration) return { skipped: "Recipient left the event" };
@@ -115,7 +115,11 @@ async function deliver(
   const channel = delivery.channel as Channel;
   // Operational message whose channels are all disabled: deliver it in-app instead, once (on the first channel's job).
   const inAppFallback = !requested.includes("IN_APP") && allowed.includes("IN_APP") && channel === requested[0];
-  if (!allowed.includes(channel) && !inAppFallback) {
+  // Push is a copy of the in-app message for registered devices, also if the user reads no in-app messages.
+  const pushCopy = channel === "IN_APP" && allowedChannels(["PUSH"], registration.user, {
+    marketing, muted: registration.notificationsMuted, marketingOptOut: registration.marketingOptOut,
+  }).includes("PUSH");
+  if (!allowed.includes(channel) && !inAppFallback && !pushCopy) {
     return { skipped: marketing && (registration.marketingOptOut || registration.notificationsMuted) ? "Recipient opted out or muted the event" : "Channel disabled by recipient" };
   }
 
@@ -125,7 +129,9 @@ async function deliver(
   const eventUrl = `${baseUrl}/events/${campaign.eventId}`;
 
   if (channel === "IN_APP" || inAppFallback) {
-    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, { channels: ["IN_APP"] });
+    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, {
+      channels: [...(allowed.includes("IN_APP") ? ["IN_APP" as const] : []), ...(pushCopy ? ["PUSH" as const] : [])],
+    });
     return inAppFallback ? { providerMessageId: "in-app fallback" } : {};
   }
 

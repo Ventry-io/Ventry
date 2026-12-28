@@ -9,6 +9,9 @@ certs/
 .github
 .next
 .vscode
+# The debug API exists only on developer machines
+**/*.debug.ts
+**/*.debug.test.ts
 # Database dumps/backups never belong in git or the image
 *.bak
 *.dump

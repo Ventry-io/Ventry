@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import {
     Box,
     Button,
+    Checkbox,
+    FormControlLabel,
     TextField,
     InputAdornment,
     IconButton,
@@ -32,7 +34,8 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const [rememberMe, _setRememberMe] = useState(false);
+    // Without it, the browser drops the session cookie when it closes, and so does the installed companion.
+    const [rememberMe, setRememberMe] = useState(true);
 
     const [passwordForgetOpen, setPasswordForgetOpen] = useState(false);
     const handlePasswordForgetClose = () => setPasswordForgetOpen(false);
@@ -175,6 +178,10 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                         ),
                         }
                     }}
+                />
+                <FormControlLabel
+                    control={<Checkbox checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />}
+                    label="Stay signed in on this device"
                 />
                 <LastUsedIndicator loginMethod="email" />
                 {error && (

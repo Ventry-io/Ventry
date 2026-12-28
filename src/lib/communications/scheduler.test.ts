@@ -7,6 +7,7 @@ vi.mock("./dispatcher", () => ({
   dispatchIntervalMs: (env: NodeJS.ProcessEnv) => Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? 60_000),
 }));
 
+vi.mock("@/lib/companion/watch", () => ({ runCompanionWatch: vi.fn(async () => 0) }));
 vi.mock("@/lib/notifications", () => ({ pruneNotifications: vi.fn(async () => 0) }));
 
 import { claimDueCampaigns, processChannel } from "./dispatcher";

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma/prisma";
 import { publishNotificationEvent } from "@/lib/notifications-live";
-import { type Channel, eventChannels, eventIdFromLink } from "@/lib/notification-preferences";
+import { eventChannels, eventIdFromLink, type NoticeChannel } from "@/lib/notification-preferences";
+import { sendPush } from "@/lib/push/send";
 import { sendTelegramToUser } from "@/lib/telegram/send";
 import type { NotificationType } from "@/generated/prisma";
 
@@ -13,7 +14,7 @@ export async function notifyTelegram(userId: string, title: string, body?: strin
 }
 
 /**
- * In-app notification. EVENT notices also go to Telegram and follow the user's channel settings and
+ * In-app notification. EVENT notices also go to Telegram and to devices with push, and follow the user's channel settings and
  * event mute (see allowedChannels). Pass `channels` when the caller already resolved them (campaigns).
  * Returns null when the user disabled in-app notices for it.
  */
@@ -23,12 +24,15 @@ export async function createNotification(
   title: string,
   body?: string,
   link?: string,
-  { channels }: { channels?: Channel[] } = {},
+  { channels }: { channels?: NoticeChannel[] } = {},
 ) {
   const targets = channels ?? (type === "EVENT" ? await eventChannels(userId, eventIdFromLink(link)) : ["IN_APP"]);
   // ponytail: fire-and-forget, no retry; a lost Telegram copy is acceptable for automatic updates. Move to the outbox if it must be guaranteed.
   if (targets.includes("TELEGRAM")) {
     void notifyTelegram(userId, title, body, link).catch((error) => console.warn("Telegram notification failed:", error));
+  }
+  if (targets.includes("PUSH")) {
+    void sendPush(userId, { title, body, link }).catch((error) => console.warn("Push notification failed:", error));
   }
   if (!targets.includes("IN_APP")) return null;
   const notification = await prisma.notification.create({

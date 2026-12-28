@@ -30,7 +30,7 @@ type ProfilePictureResponse = { profilePictures?: ProfilePictureEntry[] };
  * - Right: login/logout button plus profile avatar icon (when signed in) → /profile.
  */
 export default function AppHeader() {
-    const { data: session } = useSession();
+    const { data: session, error: sessionError } = useSession();
     const user = session?.user ?? null;
 
     const pathname = usePathname();
@@ -97,7 +97,8 @@ export default function AppHeader() {
                         setHasHealthIssues(!response.ok || data?.status !== "ok");
                     }
                 } catch {
-                    if (!controller.signal.aborted) setHasHealthIssues(true);
+                    // Without a connection, the server is not the problem.
+                    if (!controller.signal.aborted) setHasHealthIssues(navigator.onLine);
                 }
             }
 
@@ -181,7 +182,8 @@ export default function AppHeader() {
                 </Box>
 
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                    {!isOnLoginOrLogout && <Button
+                    {/* Offline, nobody knows whether the visitor is signed in. */}
+                    {!isOnLoginOrLogout && (user || !sessionError) && <Button
                         component={Link}
                         href={user ? "/logout" : "/login"}
                         variant={user ? "text" : "contained"}

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { runDispatcher } from "@/lib/communications/dispatcher";
+import { runCompanionWatch } from "@/lib/companion/watch";
 import { pruneNotifications } from "@/lib/notifications";
 
 /**
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   }
   try {
     const result = await runDispatcher(appUrl());
-    return NextResponse.json({ ...result, prunedNotifications: await pruneNotifications() });
+    return NextResponse.json({ ...result, companionNotifications: await runCompanionWatch(), prunedNotifications: await pruneNotifications() });
   } catch (error) {
     console.error("Communication dispatcher failed:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

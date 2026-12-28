@@ -168,6 +168,14 @@ export default function MyRegistrations({ userId }: MyRegistrationsProps) {
                     >
                       Event Details
                     </Button>
+                    {reg.status !== 'CANCELLED' && <Button
+                      variant="outlined"
+                      size="small"
+                      component="a"
+                      href={`/companion#/${reg.event.id}/home`}
+                    >
+                      Companion
+                    </Button>}
                     <Button
                       variant="outlined"
                       size="small"

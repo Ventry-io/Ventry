@@ -1,3 +1,4 @@
+import { type ServerEnv, serverEnv } from "@/env/server";
 import EventMessageMail from "@/components/emails/EventMessageMail";
 import type { Prisma } from "@/generated/prisma";
 import { renderComponentToHTML } from "@/lib/helpers/html";
@@ -23,10 +24,7 @@ export const BATCH_SIZE: Record<Channel, number> = { EMAIL: 50, TELEGRAM: 200, I
 const DEFAULT_INTERVAL_MS = 60_000;
 
 /** Pause between dispatcher runs; 0 disables the in-process scheduler (external cron instead). */
-export const dispatchIntervalMs = (env: NodeJS.ProcessEnv = process.env) => {
-  const ms = Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
-  return Number.isFinite(ms) ? ms : DEFAULT_INTERVAL_MS;
-};
+export const dispatchIntervalMs = (env: ServerEnv = serverEnv) => env.COMMUNICATIONS_DISPATCH_INTERVAL_MS;
 
 /**
  * Rough time until `jobs` deliveries of one channel are processed: one quota per run. Ignores retries
@@ -38,7 +36,7 @@ export function estimateDurationMs(jobs: number, channel: Channel, intervalMs = 
 
 export const MAX_ATTEMPTS = 4;
 /** Pause between sends inside a batch to stay under SMTP provider rate limits. */
-export const SEND_DELAY_MS = Number(process.env.COMMUNICATION_SEND_DELAY_MS ?? 200);
+export const SEND_DELAY_MS = serverEnv.COMMUNICATION_SEND_DELAY_MS;
 /** A delivery stuck in SENDING longer than this (crashed worker) is retried. */
 const STALE_LOCK_MS = 10 * 60_000;
 
@@ -99,7 +97,7 @@ async function deliver(
       ticketId: true,
       marketingOptOut: true,
       notificationsMuted: true,
-      user: { select: { name: true, email: true, notifyEmail: true, notifyTelegram: true, notifyInApp: true } },
+      user: { select: { name: true, email: true, notifyEmail: true, notifyTelegram: true, notifyInApp: true, notifyPush: true } },
     },
   });
   if (!registration) return { skipped: "Recipient left the event" };
@@ -115,7 +113,11 @@ async function deliver(
   const channel = delivery.channel as Channel;
   // Operational message whose channels are all disabled: deliver it in-app instead, once (on the first channel's job).
   const inAppFallback = !requested.includes("IN_APP") && allowed.includes("IN_APP") && channel === requested[0];
-  if (!allowed.includes(channel) && !inAppFallback) {
+  // Push is a copy of the in-app message for registered devices, also if the user reads no in-app messages.
+  const pushCopy = channel === "IN_APP" && allowedChannels(["PUSH"], registration.user, {
+    marketing, muted: registration.notificationsMuted, marketingOptOut: registration.marketingOptOut,
+  }).includes("PUSH");
+  if (!allowed.includes(channel) && !inAppFallback && !pushCopy) {
     return { skipped: marketing && (registration.marketingOptOut || registration.notificationsMuted) ? "Recipient opted out or muted the event" : "Channel disabled by recipient" };
   }
 
@@ -125,7 +127,9 @@ async function deliver(
   const eventUrl = `${baseUrl}/events/${campaign.eventId}`;
 
   if (channel === "IN_APP" || inAppFallback) {
-    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, { channels: ["IN_APP"] });
+    await createNotification(delivery.userId, "EVENT", subject, body, `/events/${campaign.eventId}`, {
+      channels: [...(allowed.includes("IN_APP") ? ["IN_APP" as const] : []), ...(pushCopy ? ["PUSH" as const] : [])],
+    });
     return inAppFallback ? { providerMessageId: "in-app fallback" } : {};
   }
 

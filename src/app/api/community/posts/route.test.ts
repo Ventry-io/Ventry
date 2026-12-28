@@ -107,6 +107,7 @@ describe("App Router: /api/community/posts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
+    vi.stubEnv("SUPABASE_API_KEY", "test-key");
     vi.stubEnv("SUPABASE_BUCKET_ID", "pictures");
     mockedFindEvent.mockResolvedValue(communityEvent());
     mockedFindUser.mockResolvedValue({ id: "user-1", isAdmin: false, adminProfile: null });

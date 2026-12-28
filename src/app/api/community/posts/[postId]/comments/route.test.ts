@@ -29,6 +29,7 @@ const comment = (body: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
+  vi.stubEnv("SUPABASE_API_KEY", "test-key");
   vi.stubEnv("SUPABASE_BUCKET_ID", "pictures");
   m.session.mockResolvedValue({ user: { id: "user-1" } });
   m.post.findUnique.mockResolvedValue({ id: "post-1", eventId: 7, status: "APPROVED", authorId: "user-1" });

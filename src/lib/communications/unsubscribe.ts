@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
@@ -5,8 +6,8 @@ import { getSession } from "@/lib/auth/session";
 
 // An empty key would make every unsubscribe link forgeable.
 function requireSecret() {
-  if (!process.env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not set");
-  return process.env.BETTER_AUTH_SECRET;
+  if (!serverEnv.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET is not set");
+  return serverEnv.BETTER_AUTH_SECRET;
 }
 
 export type UnsubscribeScope = "marketing" | "community";

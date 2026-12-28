@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url";
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { checkAdminAuth, adminEventFilter, checkEventAdminAuth, forbiddenResponse } from "@/lib/auth/admin";
@@ -458,7 +459,7 @@ export async function PATCH(
         // 3. Send notification email with diff (unless the attendee disabled email or muted the event)
         if (changes.length > 0 && await allowsEventEmail(registration.updatedReg.userId, registration.updatedReg.event.id)) {
             try {
-                const eventUrl = `${process.env.BETTER_AUTH_URL || process.env.NEXTAUTH_URL || "https://local.dev:3443"}/events/${registration.updatedReg.event.id}`;
+                const eventUrl = `${appUrl()}/events/${registration.updatedReg.event.id}`;
                 
                 const emailHTML = await renderComponentToHTML(RegistrationUpdateMail, {
                     userName: registration.updatedReg.user.name || "Attendee",

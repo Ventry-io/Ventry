@@ -1,12 +1,13 @@
 "use client";
 
 import type React from "react";
-import { turnstileEnabled } from "./Turnstile";
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
     Box,
     Button,
+    Checkbox,
+    FormControlLabel,
     TextField,
     InputAdornment,
     IconButton,
@@ -23,7 +24,7 @@ import { getCallbackPath } from "@/lib/auth/callback";
 export type LinkProvider = "google" | "github";
 
 /** linkProvider: after a successful login, link this provider (the "account already exists" flow). */
-export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
+export default function LoginForm({ callbackUrl, captchaRequired = false, captchaToken = "", resetCaptcha = () => {}, linkProvider }: { callbackUrl?: string; captchaRequired?: boolean; captchaToken?: string; resetCaptcha?: () => void; linkProvider?: LinkProvider }) {
     const [formData, setFormData] = useState({
         email: "",
         password: ""
@@ -32,7 +33,8 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const [rememberMe, _setRememberMe] = useState(false);
+    // Without it, the browser drops the session cookie when it closes, and so does the installed companion.
+    const [rememberMe, setRememberMe] = useState(true);
 
     const [passwordForgetOpen, setPasswordForgetOpen] = useState(false);
     const handlePasswordForgetClose = () => setPasswordForgetOpen(false);
@@ -176,6 +178,10 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                         }
                     }}
                 />
+                <FormControlLabel
+                    control={<Checkbox checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} />}
+                    label="Stay signed in on this device"
+                />
                 <LastUsedIndicator loginMethod="email" />
                 {error && (
                     <Button href={`/check-email?email=${encodeURIComponent(formData.email)}&callbackUrl=${encodeURIComponent(getCallbackPath(callbackUrl))}`}>
@@ -189,7 +195,7 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                     variant="contained"
                     color={buttonColor}
                     sx={buttonSx}
-                    disabled={loading || success || turnstileEnabled && !captchaToken}
+                    disabled={loading || success || captchaRequired && !captchaToken}
                 >
                     <span style={{
                         visibility: (loading || success) ? "hidden" : "visible",
@@ -208,7 +214,7 @@ export default function LoginForm({ callbackUrl, captchaToken = "", resetCaptcha
                 </Box>
 
                 <LoginMethodBox>
-                    <Button variant="outlined" fullWidth onClick={() => void doPasskeyLogin()} disabled={loading || success || turnstileEnabled && !captchaToken}>
+                    <Button variant="outlined" fullWidth onClick={() => void doPasskeyLogin()} disabled={loading || success || captchaRequired && !captchaToken}>
                     <Icon className="fa-solid fa-fingerprint" sx={{ mr: 1 }} />
                         Log in with a passkey
                     </Button>

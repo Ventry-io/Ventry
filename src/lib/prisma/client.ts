@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { BRAND_NAME } from "@/lib/brand";
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -12,7 +13,7 @@ const accelerateFetch: typeof fetch = (input, init) =>
   });
 
 export function createPrismaClient(): PrismaClient {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl = serverEnv.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is not set");
 
   if (isAccelerateUrl(databaseUrl)) {
@@ -32,10 +33,9 @@ export function createPrismaClient(): PrismaClient {
 export function poolConfig(connectionString: string, brand = BRAND_NAME): PoolConfig {
   if (brand !== "Venuva") return { connectionString };
 
-  const max = Number(process.env.DATABASE_POOL_MAX);
   return {
     connectionString,
-    max: Number.isInteger(max) && max > 0 ? max : 10,
+    max: serverEnv.DATABASE_POOL_MAX,
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
     // Server-side limits, so a hung query or forgotten transaction cannot hold locks forever.

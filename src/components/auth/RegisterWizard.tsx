@@ -36,7 +36,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import authClient from "@/lib/auth/client";
-import Turnstile, { turnstileEnabled } from "./Turnstile";
+import Turnstile from "./Turnstile";
 import PasswordStrengthMeter from "./PasswordStrengthMeter";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/user/display-name";
 import { requiredCountryCodeSchema } from "@/types/schemas/country";
@@ -174,10 +174,13 @@ function SelectionCard({
 export default function RegisterWizard({
   callbackUrl,
   telegramSignUp = false,
+  turnstileSiteKey = null,
 }: {
   callbackUrl?: string;
   telegramSignUp?: boolean;
+  turnstileSiteKey?: string | null;
 }) {
+  const captchaRequired = turnstileSiteKey !== null;
   const router = useRouter();
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaAttempt, setCaptchaAttempt] = useState(0);
@@ -310,7 +313,7 @@ export default function RegisterWizard({
 
   const submitAttendee = async () => {
     if (!accountData) return;
-    if (turnstileEnabled && !captchaToken) { setError("Complete the security check before continuing."); return; }
+    if (captchaRequired && !captchaToken) { setError("Complete the security check before continuing."); return; }
     setSubmitting(true);
     setError(null);
     try {
@@ -336,7 +339,7 @@ export default function RegisterWizard({
 
   const submitOrganizer = async (org: OrgData | null) => {
     if (!accountData || !personalData || !organizerType) return;
-    if (turnstileEnabled && !captchaToken) { setError("Complete the security check before continuing."); return; }
+    if (captchaRequired && !captchaToken) { setError("Complete the security check before continuing."); return; }
     setSubmitting(true);
     setError(null);
     try {
@@ -399,7 +402,7 @@ export default function RegisterWizard({
 
   return (
     <Box ref={contentRef} tabIndex={-1} aria-label={`Registration: ${steps[step]}`} sx={{ outline: "none" }}>
-      <Turnstile key={captchaAttempt} onChange={setCaptchaToken} />
+      {turnstileSiteKey !== null && <Turnstile key={captchaAttempt} siteKey={turnstileSiteKey} onChange={setCaptchaToken} />}
       <Stepper activeStep={step} alternativeLabel sx={{ mb: 4, '& .MuiStepLabel-label': { fontSize: { xs: '0.7rem', sm: '0.875rem' }, wordBreak: 'break-word' }, '& .MuiStep-root': { px: { xs: 0.5, sm: 1 } } }}>
         {steps.map((label) => (
           <Step key={label}>
@@ -418,9 +421,9 @@ export default function RegisterWizard({
       {step === S_ACCOUNT && (
         <>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ mb: 3 }}>
-            {telegramSignUp && <Button fullWidth variant="outlined" color="secondary" startIcon={<Telegram />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("telegram")}>Continue with Telegram</Button>}
-            <Button fullWidth variant="outlined" color="secondary" startIcon={<Google />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("google")}>Continue with Google</Button>
-            <Button fullWidth variant="outlined" color="secondary" startIcon={<GitHub />} disabled={!!socialProvider || turnstileEnabled && !captchaToken} onClick={() => void signUpSocial("github")}>Continue with GitHub</Button>
+            {telegramSignUp && <Button fullWidth variant="outlined" color="secondary" startIcon={<Telegram />} disabled={!!socialProvider || captchaRequired && !captchaToken} onClick={() => void signUpSocial("telegram")}>Continue with Telegram</Button>}
+            <Button fullWidth variant="outlined" color="secondary" startIcon={<Google />} disabled={!!socialProvider || captchaRequired && !captchaToken} onClick={() => void signUpSocial("google")}>Continue with Google</Button>
+            <Button fullWidth variant="outlined" color="secondary" startIcon={<GitHub />} disabled={!!socialProvider || captchaRequired && !captchaToken} onClick={() => void signUpSocial("github")}>Continue with GitHub</Button>
           </Stack>
           {socialProvider && <Typography role="status" variant="body2" textAlign="center" sx={{ mb: 2 }}>Opening {({ google: "Google", github: "GitHub", telegram: "Telegram" } as const)[socialProvider]}…</Typography>}
           <Divider sx={{ mb: 2 }}><Typography variant="body2" color="text.secondary">or use your email</Typography></Divider>

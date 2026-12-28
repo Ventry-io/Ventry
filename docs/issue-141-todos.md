@@ -11,13 +11,8 @@ Stand: 18.11.2026, Branch `141-feedback-aus-nutzertest-eventseiten-admin-übersi
 ## Turnstile einrichten
 
 - [ ] In Cloudflare je Domain ein Turnstile-Widget anlegen: `ventry.m-loeffler.de`, `dev-ventry.m-loeffler.de`, `venuva.dog`, `dev.venuva.dog`.
-- [ ] GitHub-Secrets anlegen:
-  - `DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-  - `MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-  - `VENUVA_DEV_NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-  - `VENUVA_MAIN_NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-- [ ] Auf dem Server in `/docker/ventry/.dev.env`, `/docker/ventry/.prod.env` und den Venuva-Pendants setzen: `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` und `TURNSTILE_HOSTNAMES`.
-  - **Achtung:** Ist nur einer der beiden Keys gesetzt, werden alle Logins abgewiesen. Site-Key und Secret also immer zusammen ausrollen.
+- [ ] Auf dem Server in `/docker/ventry/.dev.env`, `/docker/ventry/.prod.env` und den Venuva-Pendants setzen: `TURNSTILE_ENABLED=true`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` und `TURNSTILE_HOSTNAMES`.
+  - **Achtung:** Fehlt eine der Variablen, bricht das Deployment vor den Migrationen ab. Der Ablauf steht in `docs/environment.md`.
 
 ## Manuelle Validierung (aus dem Issue)
 

@@ -1,3 +1,4 @@
+import { clientEnv } from "@/env/client";
 import { execFileSync } from "node:child_process";
 import packageJson from "@root/package.json";
 
@@ -35,19 +36,17 @@ function formatBuildDate(value: string | undefined) {
 
 export function getBuildInfo() {
   const commit =
-    process.env.NEXT_PUBLIC_GIT_COMMIT ??
-    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ??
+    clientEnv.gitCommit ??
     readGitValue(["rev-parse", "--short", "HEAD"]);
 
   const tag =
-    process.env.NEXT_PUBLIC_GIT_TAG ??
+    clientEnv.gitTag ??
     readGitValue(["describe", "--tags", "--abbrev=0"]) ??
     "";
 
   return {
     buildDate: formatBuildDate(
-      process.env.NEXT_PUBLIC_BUILD_DATE ??
-        process.env.BUILD_DATE ??
+      clientEnv.buildDate ??
         readGitValue(["show", "-s", "--format=%cI", "HEAD"]),
     ),
     commit: commit || "unknown",

@@ -3,11 +3,14 @@
 import { Button } from "@mui/material";
 import Link from "next/link";
 import { signOut } from "@/lib/auth/client";
+import { forgetDevice } from "@/lib/companion/device";
 import { useEffect } from "react";
 
 export default function LogoutClient() {
     useEffect(() => {
-        void signOut();
+        // The offline data goes first, so it is gone even without a connection. Afterwards again, because another
+        // open tab may have loaded it in between.
+        void forgetDevice().then(() => signOut()).catch(error => console.error("Sign-out failed:", error)).finally(forgetDevice);
     }, []);
 
     return (

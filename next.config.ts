@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
 const DEFAULT_SERVER_ACTION_ORIGINS = [
   "https://local.dev:3443",
@@ -101,6 +102,11 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline'; font-src * data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" },
         ],
       },
+      {
+        // An old service worker would keep serving an old companion.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+      },
     ];
   },
   allowedDevOrigins: ['localhost', 'local.dev', 'ventry.localhost'],
@@ -149,4 +155,8 @@ const nextConfig: NextConfig = {
   }
 };
 
-export default nextConfig;
+// Files named *.debug.ts are routes only under `next dev`. `next build` does not know them, so no deployment contains them.
+export default function config(phase: string): NextConfig {
+  const pageExtensions = ["tsx", "ts", "jsx", "js"];
+  return { ...nextConfig, pageExtensions: phase === PHASE_DEVELOPMENT_SERVER ? [...pageExtensions, "debug.ts"] : pageExtensions };
+}

@@ -36,7 +36,7 @@ A maintainer has to approve each commit before it runs with preview credentials.
    1. takes a per-PR lock;
    2. rejects runs older than the live one;
    3. creates the PR's secrets on the first deploy;
-   4. pulls both images by digest;
+   4. pulls both images by digest and runs the environment check of the new app image ([details](environment.md));
    5. starts Postgres, Redis and Mailpit;
    6. runs `prisma migrate deploy` against that PR's database only;
    7. replaces the app and waits for its health check;
@@ -139,7 +139,7 @@ and receive provider tokens for users who sign in through them.
 | Email/password, verification, password reset | Works. Mail is captured by Mailpit at `https://pr-<n>.<domain>/_mail/` (basic auth) and never delivered. |
 | Payments | Off unless `app.env` holds a Stripe **test-mode** key. No webhooks are registered for previews. |
 | Uploads (Supabase) | Off unless `app.env` points at a dedicated preview Supabase project. That project's host must also be in `next.config.ts` `images.remotePatterns`. |
-| Turnstile | Off (the image is built without a site key) |
+| Turnstile | On or off through `TURNSTILE_ENABLED` in `app.env`. Each preview accepts only tokens for its own hostname. |
 | Data | Empty schema on first deploy. No production data is copied, and the repo has no seed script yet. Kept across updates, deleted on close. |
 
 ## One-time setup
@@ -170,7 +170,7 @@ ROOT=/opt/ventry-previews
 sudo install -d -o root -g root -m 755 "$ROOT"
 sudo cp .docker/preview/{preview.sh,docker-compose.preview.yml} "$ROOT/"
 sudo cp .docker/preview/preview.conf.example "$ROOT/preview.conf"   # edit
-sudo cp .docker/preview/app.env.example "$ROOT/app.env"             # edit, keep 600
+sudo install -m 600 .docker/preview/app.env.example "$ROOT/app.env"  # edit before first deploy
 htpasswd -nbB tester '<mail-ui-password>' | sudo tee "$ROOT/mailpit-ui.htpasswd" >/dev/null
 sudo chmod 644 "$ROOT/mailpit-ui.htpasswd"
 
@@ -184,6 +184,8 @@ docker network create ventry-previews
 docker network connect ventry-previews <caddy-container>   # and add it as an external network in Caddy's compose file
 ```
 
+- Create a dedicated Turnstile widget for the preview domain. In `app.env`, set `TURNSTILE_ENABLED=true`, `TURNSTILE_SITE_KEY`
+  and `TURNSTILE_SECRET_KEY`, or set `TURNSTILE_ENABLED=false`. Never give PR code a production secret.
 - `preview.sh` needs `bash`, `flock` (util-linux), `openssl` and Docker Compose 2.23 or newer (for inline
   `configs`).
 - `~ventry-preview/.ssh/authorized_keys` holds the public halves of two new ed25519 keys:

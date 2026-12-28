@@ -1,5 +1,6 @@
 "use client";
 
+import { clientEnv } from "@/env/client";
 import { useEffect, useState } from 'react';
 import { useColorScheme } from '@mui/material/styles';
 import { 
@@ -32,7 +33,7 @@ export default function StripeEmbeddedConnect({ isConnected, supportEmail }: Str
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dashboardTab, setDashboardTab] = useState(0);
-  const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  const publishableKey = clientEnv.stripePublishableKey;
   const dark = useColorScheme().colorScheme === 'dark';
 
   useEffect(() => { stripeConnectInstance?.update({ appearance: connectAppearance(dark) }); }, [stripeConnectInstance, dark]);

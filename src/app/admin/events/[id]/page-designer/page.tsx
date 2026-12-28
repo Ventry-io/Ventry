@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { Box } from "@mui/material";
 import { checkEventAdminAuth } from "@/lib/auth/event-admin";
-import { storageHost } from "@/lib/events/page-css";
+import { storageHost } from "@/lib/events/storage-host";
 import { prisma } from "@/lib/prisma/prisma";
 import { normalizeEventPage } from "@/types/schemas/event/page";
 import PageLoadingState from "@/components/common/PageLoadingState";

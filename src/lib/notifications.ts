@@ -1,6 +1,8 @@
+import { serverEnv } from "@/env/server";
 import { prisma } from "@/lib/prisma/prisma";
 import { publishNotificationEvent } from "@/lib/notifications-live";
-import { type Channel, eventChannels, eventIdFromLink } from "@/lib/notification-preferences";
+import { eventChannels, eventIdFromLink, type NoticeChannel } from "@/lib/notification-preferences";
+import { sendPush } from "@/lib/push/send";
 import { sendTelegramToUser } from "@/lib/telegram/send";
 import type { NotificationType } from "@/generated/prisma";
 
@@ -8,12 +10,12 @@ import type { NotificationType } from "@/generated/prisma";
 export async function notifyTelegram(userId: string, title: string, body?: string, link?: string) {
   const eventId = eventIdFromLink(link);
   const event = eventId ? await prisma.event.findUnique({ where: { id: eventId }, select: { organizationId: true } }) : null;
-  const url = link && process.env.BETTER_AUTH_URL ? `${process.env.BETTER_AUTH_URL}${link}` : undefined;
+  const url = link && serverEnv.BETTER_AUTH_URL ? `${serverEnv.BETTER_AUTH_URL}${link}` : undefined;
   return sendTelegramToUser(userId, [title, body, url].filter(Boolean).join("\n\n"), event?.organizationId);
 }
 
 /**
- * In-app notification. EVENT notices also go to Telegram and follow the user's channel settings and
+ * In-app notification. EVENT notices also go to Telegram and to devices with push, and follow the user's channel settings and
  * event mute (see allowedChannels). Pass `channels` when the caller already resolved them (campaigns).
  * Returns null when the user disabled in-app notices for it.
  */
@@ -23,12 +25,15 @@ export async function createNotification(
   title: string,
   body?: string,
   link?: string,
-  { channels }: { channels?: Channel[] } = {},
+  { channels }: { channels?: NoticeChannel[] } = {},
 ) {
   const targets = channels ?? (type === "EVENT" ? await eventChannels(userId, eventIdFromLink(link)) : ["IN_APP"]);
   // ponytail: fire-and-forget, no retry; a lost Telegram copy is acceptable for automatic updates. Move to the outbox if it must be guaranteed.
   if (targets.includes("TELEGRAM")) {
     void notifyTelegram(userId, title, body, link).catch((error) => console.warn("Telegram notification failed:", error));
+  }
+  if (targets.includes("PUSH")) {
+    void sendPush(userId, { title, body, link }).catch((error) => console.warn("Push notification failed:", error));
   }
   if (!targets.includes("IN_APP")) return null;
   const notification = await prisma.notification.create({

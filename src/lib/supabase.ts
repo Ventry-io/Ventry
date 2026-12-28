@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
@@ -6,23 +7,17 @@ type StorageBucket = "profile" | "banners";
 
 function getSupabaseClient() {
     if(!supabaseClient) {
-        supabaseClient = createClient(
-            process.env.SUPABASE_URL,
-            process.env.SUPABASE_API_KEY
-        );
+        const { SUPABASE_URL: url, SUPABASE_API_KEY: apiKey } = serverEnv;
+        if (!url || !apiKey) throw new Error("SUPABASE_URL and SUPABASE_API_KEY are not set");
+        supabaseClient = createClient(url, apiKey);
     }
 
     return supabaseClient;
 }
 
 export async function healthCheck() {
-    const buckets = new Set([getBucketName("profile"), getBucketName("banners")]);
+    const buckets = new Set([requireBucket("profile"), requireBucket("banners")]);
     await Promise.all([...buckets].map(async (bucket) => {
-        if (!bucket) {
-            throw Object.assign(new Error("Supabase storage bucket not configured"), {
-                code: "MISSING_BUCKET_ID",
-            });
-        }
         const { error } = await getSupabaseClient().storage.getBucket(bucket);
         if (error) throw error;
     }));
@@ -31,10 +26,16 @@ export async function healthCheck() {
 
 function getBucketName(bucket: StorageBucket = "profile") {
     if (bucket === "banners") {
-        return process.env.SUPABASE_BANNERS_BUCKET_ID || "banners";
+        return serverEnv.SUPABASE_BANNERS_BUCKET_ID;
     }
 
-    return process.env.SUPABASE_BUCKET_ID;
+    return serverEnv.SUPABASE_BUCKET_ID;
+}
+
+function requireBucket(bucket: StorageBucket) {
+    const name = getBucketName(bucket);
+    if (!name) throw Object.assign(new Error("Supabase storage bucket not configured"), { code: "MISSING_BUCKET_ID" });
+    return name;
 }
 
 export async function uploadProfilePicture(file: File | Buffer, userId: string, fileName?: string) {
@@ -44,7 +45,7 @@ export async function uploadProfilePicture(file: File | Buffer, userId: string, 
     }
 
     const { data, error } = await getSupabaseClient().storage
-        .from(getBucketName("profile"))
+        .from(requireBucket("profile"))
         .upload(`users/${userId}/${name}`, file, {
             cacheControl: '3600',
             upsert: false,
@@ -72,7 +73,7 @@ export const eventMediaBucket = (folder: EventMediaFolder): StorageBucket => fol
 
 export async function uploadEventImage(file: Buffer, path: string, bucket: StorageBucket = "profile", contentType = "image/jpeg") {
     const { data, error } = await getSupabaseClient().storage
-        .from(getBucketName(bucket))
+        .from(requireBucket(bucket))
         .upload(path, file, {
             cacheControl: '3600',
             upsert: false,
@@ -85,7 +86,7 @@ export async function uploadEventImage(file: Buffer, path: string, bucket: Stora
 
 export async function uploadCommunityImage(file: Buffer, eventId: number, userId: string, fileName: string, contentType: string = "image/jpeg") {
     const { data, error } = await getSupabaseClient().storage
-        .from(getBucketName("profile"))
+        .from(requireBucket("profile"))
         .upload(`community/${eventId}/${userId}/${fileName}`, file, {
             cacheControl: '3600',
             upsert: false,
@@ -99,7 +100,7 @@ export async function uploadCommunityImage(file: Buffer, eventId: number, userId
 
 export async function getSignedUrl(path: string, expiresIn: number = 300, bucket: StorageBucket = "profile") {
     const { data, error } = await getSupabaseClient().storage
-        .from(getBucketName(bucket))
+        .from(requireBucket(bucket))
         .createSignedUrl(path, expiresIn);
 
     if (error) throw error;
@@ -108,7 +109,7 @@ export async function getSignedUrl(path: string, expiresIn: number = 300, bucket
 
 export async function deleteProfilePicture(objectKey: string) {
     const { data, error } = await getSupabaseClient().storage
-        .from(getBucketName("profile"))
+        .from(requireBucket("profile"))
         .remove([objectKey]);
         
     if (error) throw error;
@@ -137,7 +138,7 @@ async function listFiles(bucket: string, prefix: string): Promise<string[]> {
 export function storageObjectFromUrl(value: string) {
     try {
         const url = new URL(value);
-        if (!process.env.SUPABASE_URL || url.origin !== new URL(process.env.SUPABASE_URL).origin) return null;
+        if (!serverEnv.SUPABASE_URL || url.origin !== new URL(serverEnv.SUPABASE_URL).origin) return null;
         const match = url.pathname.match(/^\/storage\/v1\/object\/(?:sign|public)\/([^/]+)\/(.+)$/);
         return match ? { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) } : null;
     } catch {
@@ -149,7 +150,7 @@ export function storageObjectFromUrl(value: string) {
 export function isCommunityUpload(value: string, eventId: number, userId: string) {
     const object = storageObjectFromUrl(value);
     const folder = `community/${eventId}/${userId}/`;
-    return object?.bucket === getBucketName("profile") && object.path.startsWith(folder) && /^[\w-]+\.(?:jpg|gif)$/.test(object.path.slice(folder.length));
+    return !!object && object.bucket === getBucketName("profile") && object.path.startsWith(folder) && /^[\w-]+\.(?:jpg|gif)$/.test(object.path.slice(folder.length));
 }
 
 export const COMMUNITY_IMAGE_URL_TTL = 24 * 60 * 60;
@@ -161,7 +162,7 @@ export async function freshCommunityImageUrls(urls: string[]) {
         const object = storageObjectFromUrl(url);
         return object && object.bucket === bucket && object.path.startsWith("community/") ? [[url, object.path] as const] : [];
     }));
-    if (pathByUrl.size === 0) return new Map<string, string>();
+    if (!bucket || pathByUrl.size === 0) return new Map<string, string>();
 
     const { data, error } = await getSupabaseClient().storage.from(bucket)
         .createSignedUrls([...new Set(pathByUrl.values())], COMMUNITY_IMAGE_URL_TTL)
@@ -183,8 +184,8 @@ export async function freshCommunityImageUrls(urls: string[]) {
  * (flat events/ folder) can't be attributed to one event and stay.
  */
 export async function deleteEventMedia(eventId: number, bannerUrl?: string | null) {
-    const banners = getBucketName("banners");
-    const profile = getBucketName("profile");
+    const banners = requireBucket("banners");
+    const profile = requireBucket("profile");
     const targets = new Map<string, Set<string>>();
     const add = (bucket: string, paths: string[]) => {
         const set = targets.get(bucket) ?? new Set<string>();

@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma/prisma";
 import { Suspense } from "react";
 import PageLoadingState from "@/components/common/PageLoadingState";
 import { telegramLoginEnabled } from "@/lib/auth/telegram-login";
+import { turnstileSiteKey } from "@/lib/auth/turnstile";
 import AuthSheet from "@/components/auth/AuthSheet";
 import { BRAND_NAME } from "@/lib/brand";
 
@@ -63,7 +64,7 @@ async function LoginPageContent({
           <Typography color="text.secondary" sx={{ mb: 3 }}>
             Welcome back to {BRAND_NAME}. Your tickets, rooms and events are waiting.
           </Typography>
-          <LoginPageClient telegramLogin={telegramLoginEnabled()} />
+          <LoginPageClient telegramLogin={telegramLoginEnabled()} turnstileSiteKey={turnstileSiteKey()} />
         </Box>
       </Box>
     </Box>

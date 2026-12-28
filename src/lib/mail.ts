@@ -1,17 +1,18 @@
+import { serverEnv } from "@/env/server";
 import nodemailer from "nodemailer";
 import type Mail from "nodemailer/lib/mailer";
 import { isPlaceholderEmail } from "@/lib/user/placeholder-email";
 
 export const mailTransport = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: process.env.SMTP_SECURE === "true", // true for 465, false for other ports
+    host: serverEnv.SMTP_HOST,
+    port: serverEnv.SMTP_PORT,
+    secure: serverEnv.SMTP_SECURE, // true for 465, false for other ports
     auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
+        user: serverEnv.SMTP_USER,
+        pass: serverEnv.SMTP_PASS
     },
     tls: {
-        rejectUnauthorized: process.env.SMTP_REJECT_UNAUTHORIZED !== "false",
+        rejectUnauthorized: serverEnv.SMTP_REJECT_UNAUTHORIZED,
     }
 });
 
@@ -20,7 +21,7 @@ export async function sendMail(to: string, subject: string, html: string, extra?
     if (isPlaceholderEmail(to)) return { success: false, error: "No email address yet (Telegram sign-up)" };
     try {
         const sentMail = await mailTransport.sendMail({
-            from: process.env.SMTP_FROM,
+            from: serverEnv.SMTP_FROM,
             to,
             subject,
             html,

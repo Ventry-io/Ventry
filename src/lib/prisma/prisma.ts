@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { createPrismaClient } from "./client";
 
 type AppPrismaClient = ReturnType<typeof createPrismaClient>;
@@ -7,7 +8,7 @@ const globalForPrisma = globalThis as {
   prismaDatabaseUrl?: string;
 };
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = serverEnv.DATABASE_URL;
 const reusableClient = globalForPrisma.prismaDatabaseUrl === databaseUrl ? globalForPrisma.prisma : undefined;
 
 export const prisma = reusableClient ?? createPrismaClient();

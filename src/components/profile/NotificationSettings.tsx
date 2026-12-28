@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { Alert, FormControlLabel, FormGroup, Switch, Typography } from "@mui/material";
 
-type Settings = { notifyEmail: boolean; notifyTelegram: boolean; notifyInApp: boolean };
+type Settings = { notifyEmail: boolean; notifyTelegram: boolean; notifyInApp: boolean; notifyPush: boolean; notifySessionReminders: boolean };
 
 const OPTIONS: Array<{ key: keyof Settings; label: string; hint: string }> = [
   { key: "notifyEmail", label: "Email", hint: "Event updates and organizer messages by email" },
   { key: "notifyTelegram", label: "Telegram", hint: "Needs a connected Telegram account (Socials tab)" },
   { key: "notifyInApp", label: "In-app", hint: "Notifications in the bell menu" },
+  { key: "notifyPush", label: "Push", hint: "Only on devices where you turned on push messages in the companion" },
+  { key: "notifySessionReminders", label: "Session reminders", hint: "15 minutes before a session you saved, on devices with push messages" },
 ];
 
 export default function NotificationSettings() {
@@ -40,7 +42,7 @@ export default function NotificationSettings() {
 
   return (
     <>
-      <Typography variant="h5" fontWeight={700} sx={{ mb: 1 }}>Notifications</Typography>
+      <Typography component="h2" variant="h5" fontWeight={700} sx={{ mb: 1 }}>Notifications</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Choose how events reach you. Account emails (sign-in, password, payments) are always sent. Important event notices
         still appear in-app when every channel is off. Mute single events under My registrations.

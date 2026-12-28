@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import PageLoadingState from "@/components/common/PageLoadingState";
 import RegisterWizard from "@/components/auth/RegisterWizard";
 import { telegramLoginEnabled } from "@/lib/auth/telegram-login";
+import { turnstileSiteKey } from "@/lib/auth/turnstile";
 
 export default function RegisterPage({
   searchParams,
@@ -57,7 +58,7 @@ async function RegisterPageContent({
             Start exploring in two steps. Add event details when you need them.
           </Typography>
 
-          <RegisterWizard callbackUrl={callbackUrl} telegramSignUp={telegramLoginEnabled()} />
+          <RegisterWizard callbackUrl={callbackUrl} telegramSignUp={telegramLoginEnabled()} turnstileSiteKey={turnstileSiteKey()} />
         </Paper>
       </Box>
     </Container>

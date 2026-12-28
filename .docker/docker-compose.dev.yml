@@ -10,6 +10,7 @@ services:
       - .dev.env
     environment:
       NODE_ENV: production
+      APP_ENV: development
       REDIS_URL: redis://redis:6379
     depends_on:
       redis:

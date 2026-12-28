@@ -4,18 +4,20 @@ vi.mock("./dispatcher", () => ({
   CHANNELS: ["IN_APP", "TELEGRAM", "EMAIL"],
   claimDueCampaigns: vi.fn(),
   processChannel: vi.fn(),
-  dispatchIntervalMs: (env: NodeJS.ProcessEnv) => Number(env.COMMUNICATIONS_DISPATCH_INTERVAL_MS ?? 60_000),
+  dispatchIntervalMs: (env: ServerEnv) => env.COMMUNICATIONS_DISPATCH_INTERVAL_MS,
 }));
 
+vi.mock("@/lib/companion/watch", () => ({ runCompanionWatch: vi.fn(async () => 0) }));
 vi.mock("@/lib/notifications", () => ({ pruneNotifications: vi.fn(async () => 0) }));
 
+import { type ServerEnv, createServerEnv } from "@/env/server";
 import { claimDueCampaigns, processChannel } from "./dispatcher";
 import { pruneNotifications } from "@/lib/notifications";
 import { startDispatchScheduler } from "./scheduler";
 
 const claim = claimDueCampaigns as unknown as ReturnType<typeof vi.fn>;
 const channel = processChannel as unknown as ReturnType<typeof vi.fn>;
-const env = (interval: string) => ({ COMMUNICATIONS_DISPATCH_INTERVAL_MS: interval, BETTER_AUTH_URL: "https://ventry.test" }) as NodeJS.ProcessEnv;
+const env = (interval: string) => createServerEnv({ COMMUNICATIONS_DISPATCH_INTERVAL_MS: interval, BETTER_AUTH_URL: "https://ventry.test" });
 const runs = (name: string) => channel.mock.calls.filter(([, ch]) => ch === name).length;
 
 beforeEach(() => {

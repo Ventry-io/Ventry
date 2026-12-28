@@ -34,6 +34,21 @@ const config = [
       }],
     },
   },
+  {
+    // Application variables come from src/env, where they are typed and validated.
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: ["src/env/**", "src/test-setup.ts", "src/__tests__/**", "**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        // The bundler replaces these three at build time, so they have to stay literal.
+        selector: ":not(MemberExpression[computed=false][property.name=/^(NODE_ENV|NEXT_RUNTIME|NEXT_PHASE)$/]) > MemberExpression[object.name='process'][property.name='env']",
+        message: "Read application variables through @/env/server or @/env/client.",
+      }, {
+        selector: "Program:has(ExpressionStatement[directive='use client']) ImportDeclaration[source.value=/^@\\/(env\\/server|lib\\/auth\\/turnstile)$/]",
+        message: "Client components read @/env/client. Pass single public values from the server as props.",
+      }],
+    },
+  },
 ];
 
 export default config;

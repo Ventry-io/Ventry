@@ -31,6 +31,12 @@ jobs:
         env:
           DATABASE_URL: "prisma+postgres://dummy:dummy@dummy/dummy?api_key=dummy"
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Check environment definitions and templates
+        run: npm run env:check
+
       - name: Run tests
         run: npm test
 

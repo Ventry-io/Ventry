@@ -121,14 +121,6 @@ export function sanitizeEventCss(css: string, assetHost: string | null): Sanitiz
   return { css: `${output}\n${REDUCED_MOTION}`, removed };
 }
 
-export function storageHost(): string | null {
-  try {
-    return process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).host : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Organizer CSS plus the @font-face for an uploaded font; both restricted to the storage host. */
 export function buildSiteCss(theme: { customCss: string; customFontUrl?: string }, assetHost: string | null): SanitizedCss {
   const result = sanitizeEventCss(theme.customCss, assetHost);

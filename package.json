@@ -30,9 +30,15 @@
     "db:restore": "bash scripts/db-restore.sh",
     "db:reset": "bash scripts/db-reset.sh",
     "db:sync": "node scripts/db-sync-overwrite.mjs",
+    "debug:api": "node --env-file=.env.development.local scripts/debug-api.mjs",
     "db:debug": "tsx scripts/debug-db.ts",
     "db:migrate": "./scripts/prisma-migrate-dev.mjs",
-    "telegram:webhook": "node scripts/telegram-webhook.mjs"
+    "telegram:webhook": "node scripts/telegram-webhook.mjs",
+    "env:generate": "tsx src/env/templates-cli.ts generate",
+    "env:check": "tsx src/env/templates-cli.ts check",
+    "env:check:build": "tsx src/env/check-cli.ts build",
+    "env:check:runtime": "tsx --env-file-if-exists=.env src/env/check-cli.ts runtime",
+    "env:bundle": "esbuild src/env/check-cli.ts --bundle --platform=node --format=esm --outfile=env-check.mjs"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.32",
@@ -88,6 +94,7 @@
     "react-qr-code": "^2.2.0",
     "sharp": "^0.35.6",
     "stripe": "^20.4.1",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -103,12 +110,15 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/sharp": "^0.32.0",
+    "@types/web-push": "^3.6.4",
     "@typescript/typescript6": "^6.0.2",
     "@vitejs/plugin-react": "^5.2.0",
     "concurrently": "^10.1.0",
     "dotenv": "^17.4.2",
+    "esbuild": "^0.28.2",
     "eslint": "10.17.0",
     "eslint-config-next": "16.4.6",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^26.1.0",
     "next-test-api-route-handler": "^5.0.7",
     "prisma": "^7.10.1",

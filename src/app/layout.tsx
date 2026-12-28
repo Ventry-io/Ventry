@@ -6,6 +6,9 @@ import { Suspense } from "react";
 import { Providers } from "./providers";
 import AppFooter from "@/components/common/AppFooter";
 import AppHeader from "@/components/common/AppHeader/AppHeader";
+import CompanionGuard from "@/components/companion/CompanionGuard";
+import SiteInstallHint from "@/components/companion/SiteInstallHint";
+import SiteNavigation from "@/components/companion/SiteNavigation";
 import { BRAND_NAME } from "@/lib/brand";
 import "./globals.css";
 
@@ -32,11 +35,14 @@ export default function RootLayout({
         <AppRouterCacheProvider>
           <Suspense fallback={null}>
             <Providers>
+              <CompanionGuard />
               <AppHeader />
               <main style={{ display: "flex", flex: "1 0 auto", flexDirection: "column" }}>
                 {children}
               </main>
               <AppFooter />
+              <SiteInstallHint />
+              <SiteNavigation />
             </Providers>
           </Suspense>
         </AppRouterCacheProvider>

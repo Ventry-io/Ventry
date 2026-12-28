@@ -1,26 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { verifyTurnstile } from "./turnstile";
+import { turnstileSiteKey, verifyTurnstile } from "./turnstile";
 
 const headers = new Headers({ "x-captcha-response": "widget-token" });
 beforeEach(() => {
-  vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site");
+  vi.stubEnv("TURNSTILE_ENABLED", "true");
+  vi.stubEnv("TURNSTILE_SITE_KEY", "site");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "secret");
   vi.stubEnv("TURNSTILE_HOSTNAMES", "local.dev");
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("Turnstile verification", () => {
-  it("disables protection only when both keys are absent", async () => {
-    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
-    expect(await verifyTurnstile(headers)).toBe(false);
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
-    expect(await verifyTurnstile()).toBe(true);
-  });
-  it("fails closed in production when the keys are missing", async () => {
+  it("is off only with an explicit TURNSTILE_ENABLED=false, also in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
-    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    vi.stubEnv("TURNSTILE_ENABLED", "false");
+    expect(await verifyTurnstile()).toBe(true);
+    expect(turnstileSiteKey()).toBeNull();
+  });
+  it.each(["", "TRUE", "0", "yes"])("rejects requests with a missing or malformed flag: %j", async (flag) => {
+    const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("TURNSTILE_ENABLED", flag);
     expect(await verifyTurnstile(headers)).toBe(false);
+    expect(turnstileSiteKey()).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each([
+    [["TURNSTILE_SITE_KEY"]],
+    [["TURNSTILE_SECRET_KEY"]],
+    [["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]],
+    [["TURNSTILE_HOSTNAMES"]],
+  ])("rejects requests without %j", async (names) => {
+    const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
+    for (const name of names) vi.stubEnv(name, "");
+    expect(await verifyTurnstile(headers)).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("reads the public key per request, never the secret", () => {
+    expect(turnstileSiteKey()).toBe("site");
+    vi.stubEnv("TURNSTILE_SITE_KEY", "other-stack");
+    expect(turnstileSiteKey()).toBe("other-stack");
   });
   it("rejects missing or oversized tokens without a network call", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
@@ -35,7 +53,7 @@ describe("Turnstile verification", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ secret: "secret", response: "widget-token" });
   });
   it("accepts Cloudflare test-key responses, which carry no action", async () => {
-    vi.stubEnv("TURNSTILE_HOSTNAMES", "");
+    vi.stubEnv("TURNSTILE_HOSTNAMES", "example.com");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ success: true, hostname: "example.com", metadata: { result_with_testing_key: true } })));
     expect(await verifyTurnstile(headers)).toBe(true);
   });

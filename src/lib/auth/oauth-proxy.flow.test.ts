@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { createServerEnv } from "@/env/server";
 import { getOAuthProxyConfig, isBlockedOAuthProxyPath, oauthProxyPlugins } from "./oauth-proxy";
 
 const HOST = "https://dev.example.org";
@@ -12,7 +13,7 @@ const PROXY_SECRET = "s".repeat(40);
 
 function instance(url: string, env: Record<string, string>) {
     const db: Record<string, Record<string, unknown>[]> = { user: [], session: [], account: [], verification: [] };
-    const config = getOAuthProxyConfig({ BETTER_AUTH_URL: url, ...env } as NodeJS.ProcessEnv);
+    const config = getOAuthProxyConfig(createServerEnv({ BETTER_AUTH_URL: url, ...env }));
     const auth = betterAuth({
         baseURL: url,
         secret: `${url}-own-better-auth-secret-0123456789`,

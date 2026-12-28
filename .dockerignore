@@ -1,17 +1,34 @@
-.env
-.env*
+# Patterns without **/ match only the root of the build context.
+
+# Env files, keys and certificates, in every folder
+**/.env*
+**/*.env
+**/*.env.*
 !.env.example
-*.key
-node_modules
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.srl
+**/certs/
+
+# Database dumps and backups never belong in git or the image
+**/*.bak
+**/*.dump
+**/*.sql.gz
+**/db_dump*
+**/backups/
+
+# The debug API exists only on developer machines
+**/*.debug.ts
+**/*.debug.test.ts
+
+**/node_modules
 .git
-certs/
 .docker
 .github
 .next
 .vscode
-# Database dumps/backups never belong in git or the image
-*.bak
-*.dump
-*.sql.gz
-backups/
-db_dump*
+.claude
+.codex
+.playwright-mcp

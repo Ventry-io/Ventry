@@ -3,8 +3,10 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma/prisma";
 
-const select = { notifyEmail: true, notifyTelegram: true, notifyInApp: true } as const;
-const settingsSchema = z.object({ notifyEmail: z.boolean(), notifyTelegram: z.boolean(), notifyInApp: z.boolean() }).partial().strict();
+const select = { notifyEmail: true, notifyTelegram: true, notifyInApp: true, notifyPush: true, notifySessionReminders: true } as const;
+const settingsSchema = z.object({
+  notifyEmail: z.boolean(), notifyTelegram: z.boolean(), notifyInApp: z.boolean(), notifyPush: z.boolean(), notifySessionReminders: z.boolean(),
+}).partial().strict();
 
 // GET /api/user/notification-settings - the signed-in user's channels for event messages
 export async function GET(req: NextRequest) {

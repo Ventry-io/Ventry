@@ -1,5 +1,7 @@
+import { serverEnv } from "@/env/server";
+
 function getPrivateKey() {
-    const key = process.env.JWT_PRIVATE_KEY;
+    const key = serverEnv.JWT_PRIVATE_KEY;
 
     if(!key) throw new Error("JWT_PRIVATE_KEY is not defined");
 
@@ -7,7 +9,7 @@ function getPrivateKey() {
 }
 
 function getPublicKey() {
-    const key = process.env.JWT_PUBLIC_KEY;
+    const key = serverEnv.JWT_PUBLIC_KEY;
 
     if(!key) throw new Error("JWT_PUBLIC_KEY is not defined");
 

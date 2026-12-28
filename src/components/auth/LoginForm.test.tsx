@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { push, signInEmail, linkSocial } = vi.hoisted(() => ({ push: vi.fn(), signInEmail: vi.fn(), linkSocial: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("ky", () => ({ default: { get: vi.fn(async () => ({ ok: false })) } }));
-vi.mock("./Turnstile", () => ({ turnstileEnabled: false }));
 vi.mock("./LastUsedIndicator", () => ({ default: () => null }));
 vi.mock("./template", () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/lib/auth/client", () => ({ default: { signIn: { email: signInEmail, passkey: vi.fn() }, linkSocial } }));
@@ -41,5 +40,23 @@ describe("LoginForm account linking", () => {
     await submit(<LoginForm callbackUrl="/x" />);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/x"), { timeout: 2000 });
     expect(linkSocial).not.toHaveBeenCalled();
+  });
+});
+
+describe("LoginForm stay signed in", () => {
+  beforeEach(() => { vi.clearAllMocks(); signInEmail.mockResolvedValue({ error: null }); });
+  const sent = () => waitFor(() => expect(signInEmail).toHaveBeenCalled()).then(() => signInEmail.mock.calls[0][0].rememberMe);
+
+  it("keeps the session after the browser closes", async () => {
+    await submit(<LoginForm />);
+    expect(await sent()).toBe(true);
+  });
+
+  it("ends it with the browser when the visitor unticks the box", async () => {
+    render(<LoginForm />);
+    const box = screen.getByRole("checkbox", { name: "Stay signed in on this device" });
+    fireEvent.click(box);
+    fireEvent.submit(box.closest("form") as HTMLFormElement);
+    expect(await sent()).toBe(false);
   });
 });

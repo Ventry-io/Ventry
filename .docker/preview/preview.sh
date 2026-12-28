@@ -97,6 +97,7 @@ write_env() { # <pr> <app-image> <migrate-image>
     echo "PREVIEW_ROOT=$ROOT"
     echo "PREVIEW_PROJECT=$(project "$1")"
     echo "PREVIEW_URL=$(preview_url "$1")"
+    echo "PREVIEW_HOSTNAME=pr-$1.$PREVIEW_DOMAIN"
     echo "PREVIEW_NETWORK=$PREVIEW_NETWORK"
     echo "PREVIEW_APP_CPUS=${PREVIEW_APP_CPUS:-1.0}"
     echo "PREVIEW_APP_MEMORY=${PREVIEW_APP_MEMORY:-768m}"
@@ -139,6 +140,9 @@ cmd_deploy() {
   log "pulling images for PR $pr at $sha"
   docker pull -q "$app" >/dev/null
   docker pull -q "$migrate" >/dev/null
+  # Images of branches without src/env have no validator. Compose errors can quote app.env, so they stay out of the CI log.
+  compose "$pr" run --rm --no-deps -T app sh -c '[ ! -f env-check.mjs ] || node env-check.mjs runtime' </dev/null 2>/dev/null \
+    || die "environment check failed; the running app was left unchanged"
   compose "$pr" up -d --wait --wait-timeout 120 postgres redis mail
   log "applying migrations to the PR $pr database"
   compose "$pr" run --rm migrate || die "migrations failed; the running app was left unchanged"

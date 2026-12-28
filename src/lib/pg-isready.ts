@@ -1,3 +1,4 @@
+import { serverEnv } from "@/env/server";
 import { execFile } from "node:child_process";
 
 const TIMEOUT_SECONDS = 3;
@@ -16,7 +17,7 @@ function failure(code: string) {
  * Checks that PostgreSQL accepts connections without authenticating or running SQL.
  * Only host and port are passed, so no credentials reach the process list or logs.
  */
-export function checkPostgresReady(databaseUrl = process.env.DATABASE_URL): Promise<true> {
+export function checkPostgresReady(databaseUrl = serverEnv.DATABASE_URL): Promise<true> {
   if (!databaseUrl) return Promise.reject(failure("DATABASE_URL_MISSING"));
   // Accelerate URLs point at an HTTP proxy, so there is no PostgreSQL socket to probe.
   if (/^prisma(\+postgres)?:\/\//.test(databaseUrl)) return Promise.reject(failure("PG_ISREADY_NOT_APPLICABLE"));
